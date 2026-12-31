@@ -44,6 +44,7 @@ export default function TunePanel({ stageRef }: { stageRef: RefObject<PaperStage
   const [showsShapes, setShowsShapes] = useState(false)
   const [exported, setExported] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
+  const timing = useRef<HTMLParagraphElement>(null)
 
   useEffect(() => stageRef.current?.setBrushModel(model), [model, stageRef])
   useEffect(() => {
@@ -51,9 +52,22 @@ export default function TunePanel({ stageRef }: { stageRef: RefObject<PaperStage
   }, [synthesis, flick, stageRef])
   useEffect(() => {
     const stage = stageRef.current
-    if (!stage || !showsShapes) return
+    if (!stage) return
     const element = canvas.current!
-    stage.observer = (frame) => drawShapes(element, frame, model)
+    const intervals: number[] = []
+    stage.observer = (frame) => {
+      if (showsShapes) drawShapes(element, frame, model)
+      if (!frame.isWriting) {
+        intervals.length = 0
+        return
+      }
+      intervals.push(frame.interval)
+      // 描き直しで計測を乱さないよう、React を通さずに書く
+      const recent = intervals.slice(2).slice(-120)
+      if (recent.length === 0 || !timing.current) return
+      const mean = recent.reduce((sum, each) => sum + each, 0) / recent.length
+      timing.current.textContent = `書いている間: 平均 ${mean.toFixed(1)}ms、最長 ${Math.max(...recent).toFixed(1)}ms`
+    }
     stage.setStrokes(useArtwork.getState().strokes)
     return () => {
       stage.observer = null
@@ -80,6 +94,7 @@ export default function TunePanel({ stageRef }: { stageRef: RefObject<PaperStage
         <Button variant="text" onClick={() => setIsOpen(!isOpen)}>{isOpen ? '調整を閉じる' : '調整'}</Button>
         {isOpen && (
           <div className={styles.content}>
+            <p ref={timing} className={styles.timing}>書くと、1 フレームの時間を示します</p>
             <Button variant="outlined" onClick={() => writeAll(false)}>指で書く</Button>
             <Button variant="outlined" onClick={() => writeAll(true)}>ペンで書く</Button>
             <label className={styles.toggle}>
@@ -105,16 +120,16 @@ export default function TunePanel({ stageRef }: { stageRef: RefObject<PaperStage
 }
 
 /** 入力点(青)、腹(赤)、穂先の向き(緑)を重ねて描く */
-function drawShapes(canvas: HTMLCanvasElement, { view, samples, brush }: StageFrame, model: BrushModel) {
+function drawShapes(canvas: HTMLCanvasElement, { view, stroke }: StageFrame, model: BrushModel) {
   const { clientWidth, clientHeight } = canvas
   canvas.width = clientWidth * devicePixelRatio
   canvas.height = clientHeight * devicePixelRatio
-  if (!brush) return
+  if (!stroke) return
   const context = canvas.getContext('2d')!
   const scale = view.scale * devicePixelRatio
   context.setTransform(scale, 0, 0, scale, view.x * devicePixelRatio, view.y * devicePixelRatio)
   context.lineWidth = 1 / view.scale
-  for (const [i, dab] of dabsOf(brush, samples, model).entries()) {
+  for (const [i, dab] of dabsOf(stroke, model).entries()) {
     if (i % 4 !== 0) continue
     context.strokeStyle = 'rgb(255 60 60 / 0.7)'
     context.beginPath()
@@ -127,5 +142,5 @@ function drawShapes(canvas: HTMLCanvasElement, { view, samples, brush }: StageFr
     context.stroke()
   }
   context.fillStyle = 'rgb(60 120 255)'
-  for (const { x, y } of samples) context.fillRect(x - 1 / view.scale, y - 1 / view.scale, 2 / view.scale, 2 / view.scale)
+  for (const { x, y } of stroke.samples) context.fillRect(x - 1 / view.scale, y - 1 / view.scale, 2 / view.scale, 2 / view.scale)
 }

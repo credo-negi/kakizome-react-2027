@@ -3,6 +3,7 @@ import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
 import { Renderer, type Overview, type Viewport } from '../../engine/render/Renderer'
 import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Stroke, View } from '../../engine/types'
 import { FLICK, type FlickParams } from '../../input/flick'
+import { createSeed } from '../../platform'
 import { StrokeInput } from '../../input/strokeInput'
 import { StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
 import { attachViewGestures } from '../../input/viewGestures'
@@ -25,13 +26,11 @@ export type PaperStageOptions = {
   /** 書き始めと書き終わり。書いている間に React を描き直さないこと */
   onWritingChange: (isWriting: boolean) => void
   /** 1 画を書き終えた。samples は書いた軌跡 */
-  onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'samples'>) => void
+  onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'seed' | 'samples'>) => void
   tools: () => { brush: BrushParams; ink: InkParams; fingerOffset: boolean; fingerWithPen: boolean }
 }
 
-type LiveStroke = {
-  brush: BrushParams
-  ink: InkParams
+type LiveStroke = Pick<Stroke, 'brush' | 'ink' | 'seed'> & {
   tip: BrushTip
   recorder: StrokeRecorder
   /** 確定したが、まだ描いていない形 */
@@ -40,7 +39,14 @@ type LiveStroke = {
 }
 
 /** 書き味の調整画面に渡す、描いたフレームの情報 */
-export type StageFrame = { view: View; samples: readonly Sample[]; brush: BrushParams | null }
+export type StageFrame = {
+  view: View
+  /** 書いている線、または最後に書いた線 */
+  stroke: Pick<Stroke, 'brush' | 'ink' | 'samples'> | null
+  isWriting: boolean
+  /** 前のフレームからの時間(ミリ秒) */
+  interval: number
+}
 
 /**
  * 紙の表示と操作。React の外で動き、変化があったフレームだけ描く。
@@ -73,6 +79,7 @@ export class PaperStage {
   #pinch: { view: View; start: Pinch } | null = null
   #settle: { from: View; to: View; startedAt: number } | null = null
   #frame = 0
+  #drawnAt = 0
   #refineTimer = 0
 
   constructor(element: HTMLElement, canvas: HTMLCanvasElement, options: PaperStageOptions) {
@@ -208,7 +215,7 @@ export class PaperStage {
       flick: this.flick,
       model: this.#model,
     })
-    this.#live = { brush, ink, recorder, tip: new BrushTip(brush, this.#model), pending: [], predicted: [] }
+    this.#live = { brush, ink, seed: createSeed(), recorder, tip: new BrushTip(brush, ink, this.#model), pending: [], predicted: [] }
     this.#options.onWritingChange(true)
     return recorder
   }
@@ -231,13 +238,13 @@ export class PaperStage {
     this.#endLive()
     if (!live || !this.#surface) return
     const { width, height } = this.#surface.size
-    const { brush, ink, recorder } = live
+    const { brush, ink, seed, recorder } = live
     const reach = brush.size
     const touchesPaper = recorder.samples.some(
       ({ x, y }) => x > -reach && y > -reach && x < width + reach && y < height + reach,
     )
     // 紙の外をなぞっただけの線は、取り消しの対象にもしない
-    if (touchesPaper) this.#options.onStroke({ brush, ink, samples: recorder.samples })
+    if (touchesPaper) this.#options.onStroke({ brush, ink, seed, samples: recorder.samples })
   }
 
   #endLive(): void {
@@ -342,14 +349,20 @@ export class PaperStage {
   #draw(): void {
     if (!this.#surface) return
     const live = this.#live
-    if (live) this.#renderer.paintLive(live.pending.splice(0))
+    if (live) this.#renderer.paintLive(live.pending.splice(0), live)
     this.#renderer.render(this.#view, this.#viewport, {
       isMoving: this.#isMoving,
-      live: live && { density: live.ink.density, tail: live.tip.preview(live.predicted) },
+      live: live && { brush: live.brush, ink: live.ink, seed: live.seed, tail: live.tip.preview(live.predicted) },
       overview: this.#isFit ? null : this.#overview(),
     })
-    const shown = live ? { samples: live.recorder.samples, brush: live.brush } : this.#strokes.at(-1)
-    this.observer?.({ view: this.#view, samples: shown?.samples ?? [], brush: shown?.brush ?? null })
+    const now = performance.now()
+    this.observer?.({
+      view: this.#view,
+      stroke: live ? { brush: live.brush, ink: live.ink, samples: live.recorder.samples } : (this.#strokes.at(-1) ?? null),
+      isWriting: live !== null,
+      interval: now - this.#drawnAt,
+    })
+    this.#drawnAt = now
     if (this.#isMoving) return
     // 動きが止まったときだけ付ける、紙の表示位置。テストと不具合の調査に使う
     const { scale, x, y } = this.#view

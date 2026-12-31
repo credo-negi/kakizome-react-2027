@@ -2,11 +2,11 @@ import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type R
 import { WebGLUnavailableError } from '../../engine/render/gl'
 import { paperSize } from '../../paper/sizes'
 import { guideLines } from '../../paper/underlay'
-import { createId, createSeed } from '../../platform'
+import { createId } from '../../platform'
 import { useArtwork } from '../../state/artwork'
 import { usePaper } from '../../state/paper'
 import { useSettings } from '../../state/settings'
-import { Icon, IconButton } from '../../ui'
+import { Button, Icon, IconButton } from '../../ui'
 import { PaperStage } from './PaperStage'
 import styles from './Stage.module.scss'
 
@@ -22,6 +22,8 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
   const element = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [isFit, setIsFit] = useState(true)
+  const isManualInk = useSettings((state) => state.manualInk)
+  const load = useArtwork((state) => state.load)
   const [isUnavailable, setIsUnavailable] = useState(false)
 
   useEffect(() => {
@@ -30,8 +32,11 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
       stage = new PaperStage(element.current!, canvas.current!, {
         onFitChange: setIsFit,
         onWritingChange: (isWriting) => handleWritingChange(isWriting),
-        onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main', seed: createSeed() }),
-        tools: () => useSettings.getState(),
+        onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main' }),
+        tools: () => {
+          const settings = useSettings.getState()
+          return { ...settings, ink: { ...settings.ink, load: useArtwork.getState().load } }
+        },
       })
     } catch (error) {
       if (!(error instanceof WebGLUnavailableError)) throw error
@@ -101,6 +106,20 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
         <p role="alert" className={styles.unavailable}>
           この端末では紙を表示できません。ブラウザを最新にするか、設定で「ハードウェア アクセラレーション」を有効にしてください。
         </p>
+      )}
+      {isManualInk && (
+        <div className={styles.ink}>
+          <Button
+            variant="filledTonal"
+            color="secondary"
+            aria-label={`墨をつける。残り ${Math.round(load * 100)}%`}
+            icon={<Icon name="water_drop" size={20} filled={load > 0.3} />}
+            disabled={load >= 1}
+            onClick={() => useArtwork.getState().reload()}
+          >
+            {`${Math.round(load * 100)}%`}
+          </Button>
+        </div>
       )}
       {!isFit && (
         <div className={styles.fit}>

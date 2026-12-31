@@ -41,6 +41,12 @@ export type BrushParams = {
 export type InkParams = {
   /** 墨の濃さ。0..1 */
   density: number
+  /** 書き始めの墨の残量。0..1 */
+  load: number
+  /** かすれやすさ。0..1 */
+  dryness: number
+  /** にじみの強さ。0..1 */
+  bleed: number
 }
 
 export type Stroke = {
@@ -62,4 +68,13 @@ export type Dab = {
   tipX: number
   tipY: number
   tipRadius: number
+  /** 筆の進む向き。毛の筋がこの向きに揃う */
+  headingX: number
+  headingY: number
+  /** 書き始めからの距離 */
+  distance: number
+  /** 0 で一様に付き、1 に近いほどかすれる */
+  dryness: number
+  /** にじみの元になる水気。0..1 */
+  wetness: number
 }

@@ -1,13 +1,23 @@
 import { dabsOf } from '../brush/BrushTip'
 import { BRUSH_MODEL, type BrushModel } from '../brush/model'
-import type { Dab, Size, Stroke } from '../types'
+import type { Dab, PaperTextureId, Size, Stroke } from '../types'
+import type { Bleed, PixelRect } from './Bleed'
 import type { DabPainter } from './DabPainter'
 import { createTarget, type Program, type Target } from './gl'
+import { PAPER_TEXTURES } from './paperTextures'
 import { pxPerMm, textureSize } from './resolution'
 
 /** 取り消しを速くするための写しを、何画ごとに、いくつまで持つか */
-const SNAPSHOT_EVERY = 10
+const SNAPSHOT_EVERY = 5
 const SNAPSHOT_LIMIT = 3
+
+/** にじみが最も広がるときの距離(mm) */
+const MAX_BLEED = 8
+
+/** 墨の付き方に関わる、紙の性質 */
+export type InkPaper = { texture: PaperTextureId; seed: number }
+
+type LiveBrush = Pick<Stroke, 'brush' | 'seed'>
 
 type Bounds = { left: number; top: number; right: number; bottom: number }
 
@@ -20,21 +30,31 @@ type Bounds = { left: number; top: number; right: number; bottom: number }
 export class InkLayer {
   readonly size: Size
   readonly ink: Target
+  /** 書いている 1 画。R が墨、G がにじみの元になる水気 */
   readonly stroke: Target
   readonly #gl: WebGL2RenderingContext
   readonly #painter: DabPainter
   readonly #commit: Program
+  readonly #bleed: Bleed
+  #paper: InkPaper
   readonly #scale: number
   #model: BrushModel = BRUSH_MODEL
   #drawn: Stroke[] = []
   #snapshots: { count: number; target: Target }[] = []
   #liveBounds: Bounds | null = null
 
-  constructor(gl: WebGL2RenderingContext, size: Size, painter: DabPainter, commit: Program) {
+  constructor(
+    gl: WebGL2RenderingContext,
+    size: Size,
+    paper: InkPaper,
+    tools: { painter: DabPainter; commit: Program; bleed: Bleed },
+  ) {
     this.#gl = gl
     this.size = size
-    this.#painter = painter
-    this.#commit = commit
+    this.#paper = paper
+    this.#painter = tools.painter
+    this.#commit = tools.commit
+    this.#bleed = tools.bleed
     const targets = allocate(gl, size)
     this.ink = targets.ink
     this.stroke = targets.stroke
@@ -42,8 +62,8 @@ export class InkLayer {
   }
 
   /** 書いている途中の 1 画に描き足す */
-  paintLive(dabs: readonly Dab[]): void {
-    this.#liveBounds = this.#paint(dabs, this.#liveBounds)
+  paintLive(dabs: readonly Dab[], stroke: LiveBrush): void {
+    this.#liveBounds = this.#paint(dabs, stroke, this.#liveBounds)
   }
 
   clearLive(): void {
@@ -53,6 +73,17 @@ export class InkLayer {
 
   setModel(model: BrushModel): void {
     this.#model = model
+    this.#redraw()
+  }
+
+  /** 紙が変わると、かすれ方とにじみ方が変わる */
+  setPaper(paper: InkPaper): void {
+    if (paper.texture === this.#paper.texture && paper.seed === this.#paper.seed) return
+    this.#paper = paper
+    this.#redraw()
+  }
+
+  #redraw(): void {
     const strokes = this.#drawn
     this.#rollBack(0, true)
     this.sync(strokes)
@@ -80,14 +111,27 @@ export class InkLayer {
 
   #draw(stroke: Stroke): void {
     const gl = this.#gl
-    const bounds = this.#paint(dabsOf(stroke.brush, stroke.samples, this.#model), null)
-    if (!bounds) return
+    const painted = this.#paint(dabsOf(stroke, this.#model), stroke, null)
+    if (!painted) return
+    const reach = stroke.ink.bleed * PAPER_TEXTURES[this.#paper.texture].absorbency * MAX_BLEED
+    const bounds = grow(painted, reach)
+    const rect = this.#toPixels(bounds)
+    // 紙の外だけの線
+    if (!rect) return
+    // にじませないときは、余分な計算を一切しない
+    const halo = reach > 0.1 ? this.#bleed.run(this.stroke, rect, reach, 1 / this.#scale, this.#paper.seed) : null
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.ink.framebuffer)
     gl.viewport(0, 0, this.ink.width, this.ink.height)
     this.#withScissor(bounds, () => {
       this.#commit.use()
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, this.stroke.texture)
+      gl.uniform1i(this.#commit.uniform('u_source'), 0)
+      gl.uniform1i(this.#commit.uniform('u_halo'), 1)
+      gl.activeTexture(gl.TEXTURE1)
+      gl.bindTexture(gl.TEXTURE_2D, halo)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.uniform4f(this.#commit.uniform('u_haloRect'), rect.x, rect.y, halo ? rect.width : 0, rect.height)
       gl.uniform1f(this.#commit.uniform('u_density'), stroke.ink.density)
       gl.uniform4f(this.#commit.uniform('u_rect'), 0, 0, 1, 1)
       gl.uniform3f(this.#commit.uniform('u_view'), 1, 0, 0)
@@ -101,12 +145,12 @@ export class InkLayer {
   }
 
   /** stroke に描き、墨の付いた範囲(画素)を返す */
-  #paint(dabs: readonly Dab[], previous: Bounds | null): Bounds | null {
+  #paint(dabs: readonly Dab[], { brush, seed }: LiveBrush, previous: Bounds | null): Bounds | null {
     if (dabs.length === 0) return previous
     const gl = this.#gl
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.stroke.framebuffer)
     gl.viewport(0, 0, this.stroke.width, this.stroke.height)
-    this.#painter.paint(dabs, {
+    this.#painter.paint(dabs, { strokeSeed: seed, brushSize: brush.size, paper: this.#paper }, {
       view: { scale: 1, x: 0, y: 0 },
       viewport: this.size,
       mmPerPx: 1 / this.#scale,
@@ -130,14 +174,20 @@ export class InkLayer {
     else gl.clear(gl.COLOR_BUFFER_BIT)
   }
 
-  #withScissor({ left, top, right, bottom }: Bounds, action: () => void): void {
-    const gl = this.#gl
+  /** 紙からはみ出した分を除いた、画素の範囲 */
+  #toPixels({ left, top, right, bottom }: Bounds): PixelRect | null {
     const [x, y] = [Math.max(0, Math.floor(left * this.#scale) - 2), Math.max(0, Math.floor(top * this.#scale) - 2)]
     const width = Math.min(this.ink.width, Math.ceil(right * this.#scale) + 2) - x
     const height = Math.min(this.ink.height, Math.ceil(bottom * this.#scale) + 2) - y
-    if (width <= 0 || height <= 0) return
+    return width > 0 && height > 0 ? { x, y, width, height } : null
+  }
+
+  #withScissor(bounds: Bounds, action: () => void): void {
+    const gl = this.#gl
+    const rect = this.#toPixels(bounds)
+    if (!rect) return
     gl.enable(gl.SCISSOR_TEST)
-    gl.scissor(x, y, width, height)
+    gl.scissor(rect.x, rect.y, rect.width, rect.height)
     action()
     gl.disable(gl.SCISSOR_TEST)
   }
@@ -179,13 +229,17 @@ export class InkLayer {
   }
 }
 
+function grow({ left, top, right, bottom }: Bounds, margin: number): Bounds {
+  return { left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin }
+}
+
 /** メモリが足りない端末では、粗くして確保し直す */
 function allocate(gl: WebGL2RenderingContext, size: Size): { ink: Target; stroke: Target; scale: number } {
   let scale = pxPerMm(size, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
   for (let attempt = 0; attempt < 5; attempt++, scale *= 0.7) {
     const { width, height } = textureSize(size, scale)
     const ink = createTarget(gl, width, height, 'R8')
-    const stroke = ink && createTarget(gl, width, height, 'R8')
+    const stroke = ink && createTarget(gl, width, height, 'RG8')
     if (ink && stroke) return { ink, stroke, scale }
     ink?.dispose()
   }

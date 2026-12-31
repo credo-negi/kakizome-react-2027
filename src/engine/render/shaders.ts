@@ -19,10 +19,8 @@ void main() {
  * 繰り返しの画像を敷かないので、大きな紙でも継ぎ目が出ず、拡大しても模様が動かない。
  * GPU による差が出ないよう、乱数は整数演算で作る。
  */
-export const PAPER_FUNCTIONS = `
+const NOISE_FUNCTIONS = `
 uniform uint u_seed;
-uniform vec4 u_texture;   // cloud, grain, fibre, longFibre(強さを掛けた値)
-uniform vec3 u_tint;
 uniform float u_mmPerPx;  // 1 画素が紙の何 mm にあたるか
 
 vec3 random3(ivec2 cell, uint salt) {
@@ -77,6 +75,13 @@ float fibres(vec2 p, float cell, float halfWidth, uint salt) {
   }
   return result;
 }
+
+`
+
+export const PAPER_FUNCTIONS = `
+${NOISE_FUNCTIONS}
+uniform vec4 u_texture;   // cloud, grain, fibre, longFibre(強さを掛けた値)
+uniform vec3 u_tint;
 
 /** rgb は紙の色、a は繊維による吸い込みの増減 */
 vec4 paperAt(vec2 mm) {
@@ -142,6 +147,8 @@ export const DAB_VERTEX = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 a_belly;  // x, y, 半径(mm)
 layout(location = 1) in vec3 a_tip;
+layout(location = 2) in vec3 a_motion;  // 進む向き(x, y)、書き始めからの距離
+layout(location = 3) in vec2 a_ink;     // かすれ、水気
 uniform vec3 u_view;
 uniform vec2 u_viewport;
 uniform float u_upward;                // 画面へは -1、テクスチャへは 1
@@ -149,9 +156,14 @@ uniform float u_mmPerPx;
 out vec2 v_mm;
 flat out vec3 v_belly;
 flat out vec3 v_tip;
+flat out vec3 v_motion;
+flat out vec2 v_ink;
 void main() {
-  vec2 low = min(a_belly.xy - a_belly.z, a_tip.xy - a_tip.z) - u_mmPerPx;
-  vec2 high = max(a_belly.xy + a_belly.z, a_tip.xy + a_tip.z) + u_mmPerPx;
+  float margin = u_mmPerPx + 0.2;
+  vec2 low = min(a_belly.xy - a_belly.z, a_tip.xy - a_tip.z) - margin;
+  vec2 high = max(a_belly.xy + a_belly.z, a_tip.xy + a_tip.z) + margin;
+  v_motion = a_motion;
+  v_ink = a_ink;
   v_mm = mix(low, high, vec2(gl_VertexID & 1, gl_VertexID >> 1));
   v_belly = a_belly;
   v_tip = a_tip;
@@ -161,11 +173,18 @@ void main() {
 
 export const DAB_FRAGMENT = `#version 300 es
 precision highp float;
-uniform float u_mmPerPx;
+precision highp int;
+uniform uint u_strokeSeed;
+uniform float u_radius;     // 筆の太さの半分(mm)
+uniform float u_tooth;      // 紙の粗さ
+uniform float u_longFibre;  // 長い繊維の強さ
 in vec2 v_mm;
 flat in vec3 v_belly;
 flat in vec3 v_tip;
+flat in vec3 v_motion;
+flat in vec2 v_ink;
 out vec4 color;
+${NOISE_FUNCTIONS}
 
 /** 2 つの円と、その共通接線で囲んだ形までの距離。内側が負 */
 float distanceToDab(vec2 p) {
@@ -187,16 +206,93 @@ float distanceToDab(vec2 p) {
 }
 
 void main() {
-  color = vec4(clamp(0.5 - distanceToDab(v_mm) / u_mmPerPx, 0.0, 1.0));
+  float d = distanceToDab(v_mm);
+  if (d > 0.2 + u_mmPerPx) discard;
+  // 紙の凹凸で、縁がわずかに揺れる
+  if (abs(d) < 0.8) d += (noise(v_mm / 0.9, 60u) + 0.6 * noise(v_mm / 0.35, 61u)) * 0.16 * u_tooth;
+  float ink = clamp(0.5 - d / u_mmPerPx, 0.0, 1.0);
+
+  float dryness = clamp(v_ink.x * u_tooth, 0.0, 0.84);
+  if (dryness > 0.01 && ink > 0.0) {
+    vec2 q = (v_mm - v_belly.xy) / u_radius;
+    // 毛の筋。隣り合う Dab で同じ所に同じ筋が来るよう、進む向きに沿った位置は書き始めから通しで測る
+    vec2 hair = vec2(dot(q, vec2(-v_motion.y, v_motion.x)), v_motion.z / u_radius + dot(q, v_motion.xy));
+    float bristle = noise(vec2(hair.x * 9.0, hair.y * 0.3), u_strokeSeed) + 0.7 * noise(vec2(hair.x * 23.0, hair.y * 0.55), u_strokeSeed + 1u);
+    float grain = noise(v_mm / 0.55, 62u) + 0.6 * noise(TURN * v_mm / 1.4, 63u);
+    float level = 0.5 + 0.62 * bristle + 0.32 * grain;
+    // 盛り上がった長い繊維には、かすれても墨が付く
+    if (u_longFibre > 0.0) level += (fibres(v_mm, 23.0, 0.16, 30u) + fibres(v_mm, 31.0, 0.26, 40u)) * u_longFibre * 3.0;
+    float width = 0.09;
+    ink *= smoothstep(-width, width, level - mix(-width - 0.15, 1.05, dryness));
+  }
+  color = vec4(ink, ink * v_ink.y, 0.0, 0.0);
 }`
 
-/** 書き終えた 1 画を、確定した墨に重ねる */
+/** 書き終えた 1 画を、にじみと合わせて、確定した墨に重ねる */
 export const COMMIT_FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D u_source;
+uniform sampler2D u_halo;
+uniform vec4 u_haloRect;   // にじみを計算した範囲(墨のテクスチャの画素)。幅が 0 ならにじみなし
 uniform float u_density;
 out vec4 color;
-void main() { color = vec4(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0).r * u_density); }`
+void main() {
+  float ink = texelFetch(u_source, ivec2(gl_FragCoord.xy), 0).r;
+  if (u_haloRect.z > 0.0) {
+    // にじみは縦横半分の細かさ。使っている範囲の外には前の画の残りがあるので、内側だけを読む
+    vec2 used = ceil(u_haloRect.zw / 2.0);
+    vec2 pixel = (gl_FragCoord.xy - u_haloRect.xy) / 2.0;
+    float wet = 0.0;
+    for (int y = -1; y <= 1; y += 2) {
+      for (int x = -1; x <= 1; x += 2) {
+        vec2 at = clamp(pixel + vec2(x, y) * 1.5, vec2(0.5), used - 0.5);
+        wet += texture(u_halo, at / vec2(textureSize(u_halo, 0))).r * 0.25;
+      }
+    }
+    // 筆の通った芯より、にじんだ所を少し薄くする
+    ink = max(ink, 0.8 * wet * (0.4 + 0.6 * wet));
+  }
+  color = vec4(ink * u_density);
+}`
+
+/** にじみの始まり。1 画の水気を、縦横半分の細かさに写す */
+export const BLEED_START_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D u_source;
+uniform vec2 u_origin;  // 範囲の左上(墨のテクスチャの画素)
+out vec4 color;
+void main() {
+  vec2 pixel = u_origin + gl_FragCoord.xy * 2.0;
+  color = vec4(texture(u_source, pixel / vec2(textureSize(u_source, 0))).g);
+}`
+
+/** 水気を 1 歩だけ周りに広げる。紙の繊維のむらで進みやすさが変わり、縁が不揃いになる */
+export const BLEED_STEP_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D u_source;
+uniform vec2 u_size;      // 使っている範囲(画素)
+uniform vec2 u_originMm;
+uniform float u_step;     // 1 歩の長さ(画素)
+uniform float u_cost;     // 1 歩で失う水気
+uniform float u_turn;
+out vec4 color;
+${NOISE_FUNCTIONS}
+float wetAt(vec2 pixel) {
+  return texture(u_source, clamp(pixel, vec2(0.5), u_size - 0.5) / vec2(textureSize(u_source, 0))).r;
+}
+void main() {
+  vec2 mm = u_originMm + gl_FragCoord.xy * u_mmPerPx;
+  // 細かいむらを強くすると、縁が毛羽立って見える
+  float resistance = 1.0 + 0.45 * noise(mm / 1.3, 70u) + 1.3 * noise(TURN * mm / 4.5, 71u);
+  float cost = u_cost * max(0.35, resistance);
+  float wet = wetAt(gl_FragCoord.xy);
+  for (int i = 0; i < 8; i++) {
+    float angle = u_turn + float(i) * 0.78539816;
+    wet = max(wet, wetAt(gl_FragCoord.xy + vec2(cos(angle), sin(angle)) * u_step) - cost);
+  }
+  color = vec4(wet);
+}`
 
 /** 確定した墨・書いている 1 画・その先端の仮の表示を合わせて色を付ける。乗算済みアルファ */
 export const INK_FRAGMENT = `#version 300 es
@@ -204,7 +300,8 @@ precision highp float;
 uniform sampler2D u_ink;
 uniform sampler2D u_stroke;
 uniform sampler2D u_preview;
-uniform vec4 u_color;
+uniform vec3 u_color;
+uniform vec3 u_paleColor;  // 薄い所の色
 uniform float u_density;
 uniform vec2 u_pixels;    // 0 なら仮の表示を使わない
 uniform int u_taps;       // 縮小表示で線がちらつかないよう、縦横にこの数だけ読んで均す
@@ -223,5 +320,5 @@ void main() {
   float stroke = sum.y;
   if (u_pixels.x > 0.0) stroke = max(stroke, texture(u_preview, gl_FragCoord.xy / u_pixels).r);
   float alpha = 1.0 - (1.0 - sum.x) * (1.0 - stroke * u_density);
-  color = vec4(u_color.rgb, 1.0) * alpha;
+  color = vec4(mix(u_paleColor, u_color, smoothstep(0.25, 0.95, alpha)), 1.0) * alpha;
 }`

@@ -1,7 +1,7 @@
-import { useId } from 'react'
 import { useSettings } from '../../state/settings'
-import { Slider, Switch } from '../../ui'
+import { Slider } from '../../ui'
 import styles from './panels.module.scss'
+import { SwitchRow } from './SwitchRow'
 
 export function BrushPanel() {
   const { brush, fingerOffset, fingerWithPen, update } = useSettings()
@@ -35,22 +35,6 @@ export function BrushPanel() {
         checked={fingerWithPen}
         onChange={(value) => update({ fingerWithPen: value })}
       />
-    </div>
-  )
-}
-
-type SwitchRowProps = { label: string; detail: string; checked: boolean; onChange: (checked: boolean) => void }
-
-function SwitchRow({ label, detail, checked, onChange }: SwitchRowProps) {
-  const detailId = useId()
-  const switchId = useId()
-  return (
-    <div className={styles.switchRow}>
-      <div>
-        <label htmlFor={switchId}>{label}</label>
-        <p id={detailId} className={styles.note}>{detail}</p>
-      </div>
-      <Switch id={switchId} aria-describedby={detailId} checked={checked} onChange={(event) => onChange(event.target.checked)} />
     </div>
   )
 }

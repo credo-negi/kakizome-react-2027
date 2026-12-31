@@ -90,7 +90,7 @@ test('設定を閉じた直後に、紙に触れられる', async ({ page }) => 
   const tool = page.getByRole('button', { name: '墨' })
   for (let i = 0; i < 3; i++) {
     await tool.click()
-    await expect(page.getByText('墨の設定は、まだ準備中です。')).toBeVisible()
+    await expect(page.getByRole('slider', { name: '墨の濃さ' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(tool).toBeFocused()

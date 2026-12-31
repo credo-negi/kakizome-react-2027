@@ -1,7 +1,8 @@
-import type { BrushParams, Dab, Sample } from '../types'
+import type { BrushParams, Dab, InkParams, Sample, Stroke } from '../types'
+import { drynessOf, INK_MODEL, wetnessOf, type InkState } from './ink'
 import { BRUSH_MODEL, type BrushModel } from './model'
 
-type TipState = {
+type TipState = InkState & {
   x: number
   y: number
   /** 腹から穂先への向き。向きが変わる途中では長さが 1 より短くなる */
@@ -10,6 +11,10 @@ type TipState = {
   /** 前の Dab からの移動距離 */
   travelled: number
   lastRadius: number
+  /** 進む向き。急に回って毛の筋が乱れないよう、少し遅れて付いてくる */
+  headingX: number
+  headingY: number
+  distance: number
 }
 
 /** 同じ位置とみなす距離(mm) */
@@ -26,13 +31,15 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t
  */
 export class BrushTip {
   readonly #brush: BrushParams
+  readonly #ink: InkParams
   readonly #model: BrushModel
   /** 未確定の区間を決めるのに要る、直近の 3 点 */
   #recent: Sample[] = []
   #state: TipState | null = null
 
-  constructor(brush: BrushParams, model: BrushModel = BRUSH_MODEL) {
+  constructor(brush: BrushParams, ink: InkParams, model: BrushModel = BRUSH_MODEL) {
     this.#brush = brush
+    this.#ink = ink
     this.#model = model
   }
 
@@ -52,6 +59,11 @@ export class BrushTip {
     const dabs: Dab[] = []
     this.#runOut({ ...this.#state }, [...this.#recent, ...predicted], dabs)
     return dabs
+  }
+
+  /** 今の墨の残量 */
+  get load(): number {
+    return this.#state?.load ?? this.#ink.load
   }
 
   finish(): Dab[] {
@@ -91,6 +103,11 @@ export class BrushTip {
       dirY: Math.sin(angle),
       travelled: 0,
       lastRadius: 0,
+      headingX: -Math.cos(angle),
+      headingY: -Math.sin(angle),
+      distance: 0,
+      load: this.#ink.load,
+      speed: 0,
     }
     dabs.push(this.#stamp(state, sample.pressure))
     return state
@@ -107,6 +124,8 @@ export class BrushTip {
     const fine = Math.max(0.05, radius * 0.04)
     // 止まったまま押し込む・力を抜くときも、形の変化を追えるように分ける
     const steps = Math.min(600, Math.max(1, Math.ceil(chord / fine), Math.ceil(Math.abs(p2.pressure - p1.pressure) / 0.03)))
+    const elapsed = (p2.t - p1.t) / 1000
+    const speed = elapsed > 0 ? chord / elapsed / radius : 0
     const [m1x, m1y, m2x, m2y] = tangents(p0, p1, p2, p3, chord)
     for (let i = 1; i <= steps; i++) {
       const t = i / steps
@@ -119,18 +138,26 @@ export class BrushTip {
         leanX: lerp(Math.cos(p1.azimuth), Math.cos(p2.azimuth), t),
         leanY: lerp(Math.sin(p1.azimuth), Math.sin(p2.azimuth), t),
         lean: lerp(this.#leanOf(p1), this.#leanOf(p2), t),
+        speed,
       }, dabs)
     }
   }
 
   #move(
     state: TipState,
-    to: { x: number; y: number; pressure: number; leanX: number; leanY: number; lean: number },
+    to: { x: number; y: number; pressure: number; leanX: number; leanY: number; lean: number; speed: number },
     dabs: Dab[],
   ): void {
     const [dx, dy] = [to.x - state.x, to.y - state.y]
     const distance = Math.hypot(dx, dy)
+    const radius = this.#radiusOf(to.pressure)
     if (distance > 1e-6) {
+      const settle = 1 - Math.exp(-distance / (this.#brush.size / 4))
+      state.headingX = lerp(state.headingX, dx / distance, settle)
+      state.headingY = lerp(state.headingY, dy / distance, settle)
+      state.speed = lerp(state.speed, to.speed, settle)
+      state.distance += distance
+      state.load = Math.max(0, state.load - (distance * 2 * radius) / (INK_MODEL.capacity * (this.#brush.size / 2) ** 2))
       // 毛は進む向きの後ろへ引きずられ、軸の倒れた側の反対へも寄る
       const targetX = -dx / distance - to.leanX * to.lean
       const targetY = -dy / distance - to.leanY * to.lean
@@ -144,7 +171,6 @@ export class BrushTip {
     state.x = to.x
     state.y = to.y
     state.travelled += distance
-    const radius = this.#radiusOf(to.pressure)
     const hasMoved = state.travelled >= Math.max(0.1, radius * 0.12)
     const hasSwollen = Math.abs(radius - state.lastRadius) >= Math.max(0.05, radius * 0.04)
     if (hasMoved || hasSwollen) dabs.push(this.#stamp(state, to.pressure))
@@ -159,6 +185,8 @@ export class BrushTip {
     const reach = (this.#brush.size / 2) * this.#model.tipLength * Math.min(1, Math.max(0, pressure))
     state.travelled = 0
     state.lastRadius = radius
+    const dryness = drynessOf(state, pressure, this.#ink.dryness)
+    const heading = Math.hypot(state.headingX, state.headingY) || 1
     return {
       x: state.x,
       y: state.y,
@@ -166,6 +194,11 @@ export class BrushTip {
       tipX: state.x + state.dirX * reach,
       tipY: state.y + state.dirY * reach,
       tipRadius: radius * this.#model.tipRoundness,
+      headingX: state.headingX / heading,
+      headingY: state.headingY / heading,
+      distance: state.distance,
+      dryness,
+      wetness: wetnessOf(state, dryness),
     }
   }
 }
@@ -200,9 +233,17 @@ function tangents(p0: Sample, p1: Sample, p2: Sample, p3: Sample, chord: number)
 }
 
 /** 書き終えたストロークの Dab をすべて作る */
-export function dabsOf(brush: BrushParams, samples: readonly Sample[], model?: BrushModel): Dab[] {
-  const tip = new BrushTip(brush, model)
+export function dabsOf({ brush, ink, samples }: Pick<Stroke, 'brush' | 'ink' | 'samples'>, model?: BrushModel): Dab[] {
+  const tip = new BrushTip(brush, ink, model)
   const dabs = samples.flatMap((sample) => tip.add(sample))
   dabs.push(...tip.finish())
   return dabs
+}
+
+/** 書き終えたときの墨の残量 */
+export function loadAfter({ brush, ink, samples }: Pick<Stroke, 'brush' | 'ink' | 'samples'>): number {
+  const tip = new BrushTip(brush, ink)
+  for (const sample of samples) tip.add(sample)
+  tip.finish()
+  return tip.load
 }

@@ -27,7 +27,7 @@ export type WriteOptions = {
 /** 基準の手の動きを、実際の入力と同じ道筋で書く */
 export function writeHands(hands: readonly Hand[], options: WriteOptions): void {
   const { hasPressure, left, top, size, synthesis, flick, model, hz = 120 } = options
-  const { brush, ink } = useSettings.getState()
+  const { brush, ink: settings } = useSettings.getState()
   const scale = size / HAND_SIZE
   for (const hand of hands) {
     const recorder = new StrokeRecorder({
@@ -44,6 +44,8 @@ export function writeHands(hands: readonly Hand[], options: WriteOptions): void 
     }
     recorder.end(points.at(-1)!.t + 4)
     const samples: readonly Sample[] = recorder.samples
-    useArtwork.getState().add({ id: createId(), layer: 'main', seed: createSeed(), brush, ink, samples })
+    const { load, add } = useArtwork.getState()
+    const ink = { ...settings, load }
+    add({ id: createId(), layer: 'main', seed: createSeed(), brush, ink, samples })
   }
 }

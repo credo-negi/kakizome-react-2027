@@ -4,6 +4,7 @@ import { HANDS, playHand, type Hand } from '../engine/fixtures/hands'
 import { PressureDetector, tiltOf } from './pressure'
 import { StrokeRecorder } from './StrokeRecorder'
 
+const ink = { density: 1, load: 1, dryness: 0, bleed: 0 }
 const brush = { size: 20, angle: (225 * Math.PI) / 180 }
 /** スマホで半紙全体を表示したときの大きさ */
 const PX_PER_MM = 1.3
@@ -23,13 +24,13 @@ function writeWithFinger(hand: Hand, hz = 60) {
 
 describe('StrokeRecorder', () => {
   it('筆圧の無い指でも、横画は終わりが太い(とめ)', () => {
-    const dabs = dabsOf(brush, writeWithFinger(HANDS.横画))
+    const dabs = dabsOf({ brush, ink, samples: writeWithFinger(HANDS.横画) })
     const middle = dabs[Math.floor(dabs.length / 2)]!
     expect(dabs.at(-1)!.radius).toBeGreaterThan(middle.radius * 1.04)
   })
 
   it.each(['左はらい', 'はね', '右はらい'] as const)('筆圧の無い指でも、%s は先が細くなって終わる', (name) => {
-    const dabs = dabsOf(brush, writeWithFinger(HANDS[name]))
+    const dabs = dabsOf({ brush, ink, samples: writeWithFinger(HANDS[name]) })
     const widest = Math.max(...dabs.map((dab) => dab.radius))
     expect(dabs.at(-1)!.radius).toBeLessThan(widest * 0.1)
   })

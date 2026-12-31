@@ -49,3 +49,11 @@
   margin: auto;
   padding: 16px;
 }
+
+.ink {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}

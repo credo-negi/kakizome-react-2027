@@ -1,5 +1,6 @@
 import type { BrushModel } from '../brush/model'
 import type { Dab, GuideLine, PaperSurface, Size, Stroke, View } from '../types'
+import { Bleed } from './Bleed'
 import { DabPainter } from './DabPainter'
 import { createProgram, createTarget, WebGLUnavailableError, type Program, type Target } from './gl'
 import { InkLayer } from './InkLayer'
@@ -11,7 +12,9 @@ import {
 /** 表示領域。width と height は CSS ピクセル */
 export type Viewport = Size & { pixelRatio: number }
 
-const INK_COLOR = [0.078, 0.067, 0.059, 1] as const
+const INK_COLOR = [0.078, 0.067, 0.059] as const
+/** 淡墨の色。わずかに青みがある */
+const PALE_INK_COLOR = [0.125, 0.135, 0.16] as const
 /** 下敷きの線が紙を透けて見える色。乗算済みアルファ */
 const GUIDE_COLOR = [0.62, 0.21, 0.23].map((c) => c * 0.4).concat(0.4) as [number, number, number, number]
 const GUIDE_WIDTH_PX = 1.25
@@ -21,8 +24,7 @@ type Rect = readonly [x: number, y: number, width: number, height: number]
 type Frame = { view: View; viewport: Viewport }
 
 /** 書いている途中の 1 画 */
-export type LiveStroke = {
-  density: number
+export type LiveStroke = Pick<Stroke, 'brush' | 'ink' | 'seed'> & {
   /** まだ確定していない先端。毎フレーム作り直す */
   tail: readonly Dab[]
 }
@@ -49,6 +51,7 @@ export class Renderer {
    * 下から順に描く。お手本は墨の前、落款は墨の後に差し込む(PLAN の拡張 A・B)。
    */
   readonly #painter: DabPainter
+  readonly #bleed: Bleed
   readonly #stages: ((frame: Frame) => void)[]
 
   #surface: PaperSurface | null = null
@@ -74,15 +77,23 @@ export class Renderer {
       ink: createProgram(gl, RECT_VERTEX, INK_FRAGMENT),
     }
     this.#painter = new DabPainter(gl)
+    this.#bleed = new Bleed(gl)
     this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawInk]
   }
 
   setSurface(surface: PaperSurface): void {
     const previous = this.#surface?.size
     this.#surface = surface
-    if (previous?.width === surface.size.width && previous.height === surface.size.height) return
+    if (previous?.width === surface.size.width && previous.height === surface.size.height) {
+      this.#ink?.setPaper(surface)
+      return
+    }
     this.#ink?.dispose()
-    this.#ink = new InkLayer(this.#gl, surface.size, this.#painter, this.#programs.commit)
+    this.#ink = new InkLayer(this.#gl, surface.size, surface, {
+      painter: this.#painter,
+      commit: this.#programs.commit,
+      bleed: this.#bleed,
+    })
   }
 
   setGuides(guides: readonly GuideLine[]): void {
@@ -99,8 +110,8 @@ export class Renderer {
     this.#ink?.setModel(model)
   }
 
-  paintLive(dabs: readonly Dab[]): void {
-    this.#ink?.paintLive(dabs)
+  paintLive(dabs: readonly Dab[], stroke: Pick<Stroke, 'brush' | 'seed'>): void {
+    this.#ink?.paintLive(dabs, stroke)
   }
 
   clearLive(): void {
@@ -113,7 +124,7 @@ export class Renderer {
     const frame = { view, viewport }
     this.#live = live
     this.#updatePaperCache(frame, isMoving ? 0.5 : 1)
-    if (live) this.#updatePreview(frame, live.tail)
+    if (live) this.#updatePreview(frame, live)
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
@@ -149,10 +160,11 @@ export class Renderer {
     this.#paperCache?.dispose()
     this.#preview?.dispose()
     this.#painter.dispose()
+    this.#bleed.dispose()
     for (const program of Object.values(this.#programs)) program.dispose()
   }
 
-  #updatePreview({ view, viewport }: Frame, tail: readonly Dab[]): void {
+  #updatePreview({ view, viewport }: Frame, { tail, brush, seed }: LiveStroke): void {
     const gl = this.#gl
     const [width, height] = [gl.drawingBufferWidth, gl.drawingBufferHeight]
     if (this.#preview?.width !== width || this.#preview.height !== height) {
@@ -164,7 +176,11 @@ export class Renderer {
     gl.viewport(0, 0, width, height)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
-    this.#painter.paint(tail, { view, viewport, mmPerPx: 1 / (view.scale * viewport.pixelRatio), isScreen: true })
+    this.#painter.paint(
+      tail,
+      { strokeSeed: seed, brushSize: brush.size, paper: this.#surface! },
+      { view, viewport, mmPerPx: 1 / (view.scale * viewport.pixelRatio), isScreen: true },
+    )
   }
 
   #updatePaperCache({ view, viewport }: Frame, quality: number): void {
@@ -272,8 +288,9 @@ export class Renderer {
     }
     const texelsPerPixel = ink.width / (size.width * frame.view.scale * frame.viewport.pixelRatio)
     gl.uniform1i(program.uniform('u_taps'), Math.min(4, Math.max(1, Math.ceil(texelsPerPixel / 2))))
-    gl.uniform4f(program.uniform('u_color'), ...INK_COLOR)
-    gl.uniform1f(program.uniform('u_density'), this.#live?.density ?? 0)
+    gl.uniform3f(program.uniform('u_color'), ...INK_COLOR)
+    gl.uniform3f(program.uniform('u_paleColor'), ...PALE_INK_COLOR)
+    gl.uniform1f(program.uniform('u_density'), this.#live?.ink.density ?? 0)
     gl.uniform2f(program.uniform('u_pixels'), hasPreview ? gl.drawingBufferWidth : 0, gl.drawingBufferHeight)
     this.#drawRect(program, frame, this.#paperRect())
     gl.activeTexture(gl.TEXTURE0)

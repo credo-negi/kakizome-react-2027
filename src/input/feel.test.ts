@@ -5,6 +5,7 @@ import { StrokeRecorder, type RawPoint } from './StrokeRecorder'
 
 /** 実機で書いて見つかった、書き味の不具合を再現する */
 
+const ink = { density: 1, load: 1, dryness: 0, bleed: 0 }
 const brush: BrushParams = { size: 22, angle: (210 * Math.PI) / 180 }
 const RADIUS = 11
 /** スマホで半紙全体を表示したときの大きさ */
@@ -59,7 +60,7 @@ describe('ペンの震え', () => {
       const tremor = (hz: number) => Math.sin((2 * Math.PI * hz * t) / 1000)
       return { x: 0.06 * t + 1.2 * tremor(9), y: 1.2 * tremor(11), t, pressure: 0.45 + 0.12 * tremor(10) }
     })
-    const radii = dabsOf(brush, record(points, true).samples).filter(({ x }) => x > 20 && x < 85).map((dab) => dab.radius)
+    const radii = dabsOf({ brush, ink, samples: record(points, true).samples }).filter(({ x }) => x > 20 && x < 85).map((dab) => dab.radius)
     expect(Math.max(...radii) / Math.min(...radii)).toBeLessThan(1.15)
   })
 })

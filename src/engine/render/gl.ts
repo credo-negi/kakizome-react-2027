@@ -50,7 +50,7 @@ export function createTarget(
   gl: WebGL2RenderingContext,
   width: number,
   height: number,
-  format: 'R8' | 'RGBA8',
+  format: 'R8' | 'RG8' | 'RGBA8',
 ): Target | null {
   while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) {
     // 以前のエラーを、今回の失敗と取り違えないように読み捨てる

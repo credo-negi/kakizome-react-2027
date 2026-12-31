@@ -3,7 +3,8 @@ import { useSettings, type ColorSchemeSetting } from '../../state/settings'
 import { Button, ChoiceGroup } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
 import { BrushPanel } from './BrushPanel'
-import { PANELS, type PanelId } from './panelInfo'
+import { InkPanel } from './InkPanel'
+import type { PanelId } from './panelInfo'
 import { PaperPanel } from './PaperPanel'
 import styles from './panels.module.scss'
 
@@ -12,8 +13,8 @@ type PanelContentProps = { panel: PanelId; stageRef: RefObject<PaperStage | null
 export function PanelContent({ panel, stageRef }: PanelContentProps) {
   if (panel === 'paper') return <PaperPanel stageRef={stageRef} />
   if (panel === 'brush') return <BrushPanel />
-  if (panel === 'more') return <MorePanel />
-  return <p className={styles.note}>{PANELS[panel].title}の設定は、まだ準備中です。</p>
+  if (panel === 'ink') return <InkPanel />
+  return <MorePanel />
 }
 
 const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
