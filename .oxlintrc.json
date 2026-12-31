@@ -24,7 +24,7 @@
       "rules": { "no-restricted-properties": "off" }
     },
     {
-      "files": ["src/ui/**", "src/main.tsx"],
+      "files": ["src/ui/**", "src/main.tsx", "scripts/**"],
       "rules": { "no-restricted-imports": "off" }
     },
     {

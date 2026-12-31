@@ -1,0 +1,6 @@
+.icon {
+  // フォントを読み込めないときに、アイコン名の文字がはみ出さないようにする
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+}

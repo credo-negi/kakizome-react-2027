@@ -1,16 +1,22 @@
 # UI 部品の採否
 
 `often-material-react` の部品を使うか、`src/ui/` に自作するかの記録。
-判定の基準は [PLAN.md](PLAN.md) の「自作に切り替える基準」。Phase 1 で点検して埋める。
+判定の基準は [PLAN.md](PLAN.md) の「自作に切り替える基準」。2027-01-01 に `?gallery` で、ライトとダーク・360px と 720px を点検した(Chromium と WebKit。実機は未確認)。
+
+使うときの決まり:
+
+- `filledTonal` には `color="secondary"` を付ける。既定では濃いえんじになり、主ボタンと競合する。
+- ダークでは `error` の塗りが主ボタンとほぼ同じ色になる。消す操作は必ず文言とアイコンでも示す。
 
 | 部品 | 用途 | 採否 | 理由・確認日 |
 | --- | --- | --- | --- |
-| ThemeProvider | 配色 | **要対応** | `variant="content"` で最終的な配色は正しい。ただし `seedColor` は最初の描画の後に反映されるため、既定の緑(`#006b5a`)が一瞬見えることがある(2027-01-01 スクリーンショットで確認) |
+| ThemeProvider | 配色 | 自作 | `seedColor` は最初の描画の後に反映され、既定の緑(`#006b5a`)が一瞬見える。`npm run theme:generate` で作る `colors.css` と `applyColorScheme` に替えた |
 | Slider | 太さ・濃さなど | 自作 | ライブラリに無い |
 | Floating toolbar | 主な操作 | 自作 | ライブラリに無い |
-| Button / IconButton | 全般 | 未点検 | Button は Phase 0 の仮画面で使用中 |
-| ButtonGroup | 種類の選択 | 未点検 | |
-| Switch | 入 / 切 | 未点検 | |
-| BottomSheet / SideSheet | 設定 | 未点検 | |
-| Dialog | 確認 | 未点検 | |
-| Snackbar | 結果の通知 | 未点検 | |
+| ToolbarButton | ツールバーの中 | 自作 | 名前付きで 48×48px のものがライブラリに無い |
+| ChoiceGroup | 1 つを選ぶ | 自作 | ライブラリの `ButtonGroup`(connected)はボタンがつながらず離れて並び、選択中と非選択の色も近い |
+| Button / IconButton | 全般 | ライブラリ | 高さ 40px(s)なので、よく使うものは `size="m"` にする |
+| Switch | 入 / 切 | ライブラリ | |
+| BottomSheet / SideSheet | 設定 | ライブラリ | 閉じた直後に紙へ触れられ、フォーカスも戻る。中の Slider と指の操作が干渉しない |
+| Dialog | 確認 | ライブラリ | |
+| Snackbar | 結果の通知 | ライブラリ | スマホではツールバーと重なる。使うときは `bottomOffset` で避ける |

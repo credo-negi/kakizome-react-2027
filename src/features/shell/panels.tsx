@@ -1,0 +1,36 @@
+import { useSettings, type ColorSchemeSetting } from '../../state/settings'
+import { Button, ChoiceGroup } from '../../ui'
+import { PANELS, type PanelId } from './panelInfo'
+import styles from './panels.module.scss'
+
+export function PanelContent({ panel }: { panel: PanelId }) {
+  if (panel === 'more') return <MorePanel />
+  return <p className={styles.note}>{PANELS[panel].title}の設定は、まだ準備中です。</p>
+}
+
+const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
+  { value: 'system', label: '自動' },
+  { value: 'light', label: '明るい' },
+  { value: 'dark', label: '暗い' },
+]
+
+function MorePanel() {
+  const colorScheme = useSettings((state) => state.colorScheme)
+  const update = useSettings((state) => state.update)
+  return (
+    <div className={styles.stack}>
+      <ChoiceGroup
+        label="画面の明るさ"
+        options={SCHEMES}
+        value={colorScheme}
+        onChange={(value) => update({ colorScheme: value })}
+      />
+      <section>
+        <h3>困ったとき</h3>
+        <Button variant="outlined" href="?debug">
+          この端末でできることを調べる
+        </Button>
+      </section>
+    </div>
+  )
+}

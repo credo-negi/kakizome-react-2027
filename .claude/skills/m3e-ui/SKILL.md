@@ -32,9 +32,11 @@ description: Material 3 Expressive の UI を実装・修正する。often-mater
 
 ## 配色
 
-- `seedColor="#9F353A"` と `variant="content"`。variant を省くと primary が青になる。
+- 種の色は `#9F353A`、`variant` は `content`。`scripts/theme/main.jsx` にあり、変えたら
+  `npm run theme:generate` を実行する。`colors.css` を手で直さない。
 - 使えるのは `--omr-color-*` だけ。16 進数を直接書かない。例外は `src/engine/` の紙と墨の色。
 - `primary-container` は濃いえんじ。上に載せる文字は必ず `on-primary-container` を使う。
+- `filledTonal` には `color="secondary"` を付ける。
 - えんじは主な操作に絞る。広い面は `surface` 系にして、紙を引き立てる。
 - 落款の朱はテーマと無関係の固定色で、`src/engine/` に置く。
 - 削除などの警告は `error`。えんじと近いので、色だけに頼らず文言とアイコンでも示す。

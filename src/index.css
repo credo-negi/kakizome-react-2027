@@ -4,7 +4,21 @@
   box-sizing: border-box;
 }
 
+:root {
+  /* 紙はテーマに関わらず常に白い */
+  --paper-color: #fdfbf6;
+}
+
+html {
+  background: var(--omr-color-surface);
+  color: var(--omr-color-on-surface);
+  /* 引っ張って更新する操作と、端での跳ね返りを止める */
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  font-family: system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+  font-family: var(--omr-typescale-font-family-body-large);
 }

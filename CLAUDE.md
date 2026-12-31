@@ -28,6 +28,7 @@ npm run dev:lan-http  # HTTP の代替機能を確認
 npm run check      # 型 + lint + 単体テスト
 npm run build      # 本番ビルド
 npm run test:e2e   # Playwright
+npm run theme:generate  # 配色を作り直す
 ```
 
 ## 構成と依存の向き
@@ -73,10 +74,10 @@ public にする予定。詳細は PLAN の「公開のための規則」。
 
 ## 落とし穴 (検証済み)
 
-- ThemeProvider は variant="content" を必ず渡す
-  - 既定の expressive だと primary が青になる
-- 読み込み直後にライブラリ既定の緑が見えうる
-  - Phase 1 で直す。docs/ui-components.md 参照
+- ライブラリの ThemeProvider は使わない
+  - 色が遅れて付き、既定の緑が一瞬見える
+  - 配色は src/ui/theme/colors.css (自動生成)
+- 一覧画面 ?gallery と診断画面 ?debug がある
 - LAN の HTTP では筆の入力 API が欠ける
   - 書き味の確認は dev:lan (HTTPS) で行う
 - ../often-material-react は別リポジトリ

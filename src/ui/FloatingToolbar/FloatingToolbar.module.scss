@@ -1,0 +1,89 @@
+@use '../motion';
+
+// 値は androidx の FloatingToolbarTokens(2027-01-01 取得)。太さ 64 = 余白 8 + ボタン 48 + 余白 8
+.toolbar {
+  display: inline-flex;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 32px;
+  background: var(--omr-color-surface-container);
+  box-shadow: var(--omr-elevation-level3);
+
+  &[aria-orientation='vertical'] {
+    flex-direction: column;
+  }
+}
+
+.button {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  // 形の変化が途中で止まって見えないよう、9999px ではなく実際の半径を使う
+  border-radius: 24px;
+  background: none;
+  color: var(--omr-color-on-surface-variant);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-radius motion.$spatial-fast,
+    background-color motion.$effects,
+    color motion.$effects;
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    background: currentcolor;
+    opacity: 0;
+    transition: opacity motion.$effects;
+    content: '';
+  }
+
+  &[data-active='true'] {
+    border-radius: 16px;
+    background: var(--omr-color-secondary-container);
+    color: var(--omr-color-on-secondary-container);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:enabled::before {
+      opacity: var(--omr-state-layer-hover);
+    }
+  }
+
+  &:active:enabled {
+    border-radius: 12px;
+
+    &::before {
+      opacity: var(--omr-state-layer-pressed);
+    }
+  }
+
+  &:focus-visible {
+    outline: var(--omr-state-focus-ring-width) solid var(--omr-color-secondary);
+    outline-offset: var(--omr-state-focus-ring-offset);
+  }
+
+  &:disabled {
+    opacity: 0.38;
+    cursor: default;
+  }
+}
+
+.label {
+  font: 500 11px/16px var(--omr-typescale-font-family-label-small);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .button::before {
+    transition: none;
+  }
+}

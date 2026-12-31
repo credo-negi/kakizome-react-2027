@@ -13,12 +13,14 @@
     "check": "npm run typecheck && npm run lint && npm run test",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "theme:generate": "node scripts/generate-theme.mjs"
   },
   "dependencies": {
     "often-material-react": "file:vendor/often-material-react-0.0.1.tgz",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

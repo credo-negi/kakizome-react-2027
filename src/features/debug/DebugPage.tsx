@@ -3,7 +3,7 @@ import styles from './DebugPage.module.scss'
 import { readEnvironment } from './environment'
 import { PointerProbe } from './PointerProbe'
 
-export function DebugPage() {
+export default function DebugPage() {
   const [environment] = useState(readEnvironment)
   return (
     <main className={styles.page}>

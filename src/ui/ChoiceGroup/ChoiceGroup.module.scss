@@ -1,0 +1,107 @@
+@use '../motion';
+
+$height: 48px;
+$inner-corner: 8px;
+$pressed-corner: 4px;
+
+.root {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-bottom: 8px;
+    padding: 0;
+    font: 500 14px/20px var(--omr-typescale-font-family-title-small);
+  }
+}
+
+.group {
+  display: flex;
+  gap: 2px;
+}
+
+.option {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  place-items: center;
+  min-width: 0;
+  min-height: $height;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: $inner-corner;
+  background: var(--omr-color-surface-container-highest);
+  color: var(--omr-color-on-surface-variant);
+  font: 500 14px/20px var(--omr-typescale-font-family-label-large);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-radius motion.$spatial-fast,
+    background-color motion.$effects,
+    color motion.$effects;
+
+  // 外側の角だけを丸くして、ひとつながりに見せる
+  &:first-child {
+    border-start-start-radius: calc($height / 2);
+    border-end-start-radius: calc($height / 2);
+  }
+
+  &:last-child {
+    border-start-end-radius: calc($height / 2);
+    border-end-end-radius: calc($height / 2);
+  }
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    background: currentcolor;
+    opacity: 0;
+    transition: opacity motion.$effects;
+    content: '';
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover::before {
+      opacity: var(--omr-state-layer-hover);
+    }
+  }
+
+  &:active {
+    border-radius: $pressed-corner;
+
+    &::before {
+      opacity: var(--omr-state-layer-pressed);
+    }
+  }
+
+  // 選んだものは全体が丸くなる
+  &:has(input:checked) {
+    border-radius: calc($height / 2);
+    background: var(--omr-color-primary);
+    color: var(--omr-color-on-primary);
+  }
+
+  &:has(input:focus-visible) {
+    outline: var(--omr-state-focus-ring-width) solid var(--omr-color-secondary);
+    outline-offset: var(--omr-state-focus-ring-offset);
+  }
+
+  input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .option,
+  .option::before {
+    transition: none;
+  }
+}

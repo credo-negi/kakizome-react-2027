@@ -34,11 +34,3 @@ test('ペンの筆圧と傾きを読み取る', async ({ page }) => {
   // tiltX/Y は WebKit では 0 のままになる。角度のほうは両方のブラウザで求まる
   await expect(reading).toContainText('56° / 328°')
 })
-
-test('えんじ色のテーマになる', async ({ page }) => {
-  await page.goto('/')
-  const link = page.getByRole('link', { name: 'この端末でできることを調べる' })
-  await expect(link).toHaveCSS('background-color', 'rgb(127, 29, 37)')
-  await link.click()
-  await expect(page.getByRole('heading', { name: '端末の診断' })).toBeVisible()
-})

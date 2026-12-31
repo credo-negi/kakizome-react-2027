@@ -1,24 +1,14 @@
-import styles from './App.module.scss'
-import { DebugPage } from './features/debug/DebugPage'
-import { Button, ThemeProvider } from './ui'
+import { lazy, Suspense } from 'react'
+import { Shell } from './features/shell/Shell'
 
-const isDebug = new URLSearchParams(location.search).has('debug')
+// 開発用の画面は、使うときだけ読み込む
+const DebugPage = lazy(() => import('./features/debug/DebugPage'))
+const GalleryPage = lazy(() => import('./features/gallery/GalleryPage'))
+
+const query = new URLSearchParams(location.search)
 
 export function App() {
-  return (
-    // variant を省くと primary が青になる(docs/PLAN.md の配色)
-    <ThemeProvider seedColor="#9F353A" variant="content">
-      <div className={styles.app}>{isDebug ? <DebugPage /> : <Home />}</div>
-    </ThemeProvider>
-  )
-}
-
-function Home() {
-  return (
-    <main className={styles.home}>
-      <h1>書き初め</h1>
-      <p>準備中です。</p>
-      <Button href="?debug">この端末でできることを調べる</Button>
-    </main>
-  )
+  if (query.has('debug')) return <Suspense><DebugPage /></Suspense>
+  if (query.has('gallery')) return <Suspense><GalleryPage /></Suspense>
+  return <Shell />
 }

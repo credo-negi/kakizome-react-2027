@@ -21,6 +21,6 @@ export default defineConfig(({ mode }) => {
     // 開発サーバーを動かしたまま e2e を走らせられるよう、キャッシュと起動ロックを分ける
     cacheDir: process.env.KAKIZOME_CACHE_DIR ?? 'node_modules/.vite',
     server: { host: isLan },
-    test: { include: ['src/**/*.test.ts'] },
+    test: { css: true, include: ['src/**/*.test.ts'] },
   }
 })

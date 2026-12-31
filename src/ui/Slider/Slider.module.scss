@@ -1,0 +1,152 @@
+@use '../motion';
+
+// 値は androidx の SliderTokens / Slider.kt(2027-01-01 取得)
+$track-height: 16px;
+$handle-width: 4px;
+$handle-width-pressed: 2px;
+$handle-height: 44px;
+$gap: 6px;
+$inside-corner: 2px;
+$stop-size: 4px;
+$stop-space: 4px;
+
+// 指でつまめる大きさ。見た目のつまみより広くする
+$touch-size: 48px;
+
+.root {
+  font: 400 16px/24px var(--omr-typescale-font-family-body-large);
+  color: var(--omr-color-on-surface);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.value {
+  color: var(--omr-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.control {
+  --handle: #{$handle-width};
+  // つまみの中心。端でもつまみ全体が枠に収まる
+  --center: calc(#{$handle-width} / 2 + var(--fraction) * (100% - #{$handle-width}));
+
+  position: relative;
+  height: $touch-size;
+
+  input {
+    // 透明な操作部を左右に広げ、広いつまみの中心を見た目のつまみに合わせる
+    $overhang: calc(($touch-size - $handle-width) / 2);
+
+    position: absolute;
+    z-index: 1;
+    inset: 0 auto auto calc(-1 * $overhang);
+    width: calc(100% + 2 * $overhang);
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    appearance: none;
+    // 縦方向はシートのスクロールに譲る
+    touch-action: pan-y;
+
+    &::-webkit-slider-thumb {
+      width: $touch-size;
+      height: $touch-size;
+      appearance: none;
+    }
+
+    &::-moz-range-thumb {
+      width: $touch-size;
+      height: $touch-size;
+      border: 0;
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+  }
+
+  &:has(input:active, input:focus-visible) {
+    --handle: #{$handle-width-pressed};
+  }
+}
+
+.active,
+.inactive {
+  position: absolute;
+  top: calc(50% - $track-height / 2);
+  height: $track-height;
+}
+
+.active {
+  left: 0;
+  width: max(0px, calc(var(--center) - #{$handle-width} / 2 - #{$gap}));
+  border-radius: calc($track-height / 2) $inside-corner $inside-corner calc($track-height / 2);
+  background: var(--omr-color-primary);
+}
+
+.inactive {
+  right: 0;
+  width: max(0px, calc(100% - var(--center) - #{$handle-width} / 2 - #{$gap}));
+  overflow: hidden;
+  border-radius: $inside-corner calc($track-height / 2) calc($track-height / 2) $inside-corner;
+  background: var(--omr-color-secondary-container);
+
+  // 終端の印。溝と背景の色が近くても、どこまで動かせるか分かる
+  &::after {
+    position: absolute;
+    top: calc(50% - $stop-size / 2);
+    right: $stop-space;
+    width: $stop-size;
+    height: $stop-size;
+    border-radius: 50%;
+    background: var(--omr-color-primary);
+    content: '';
+  }
+}
+
+.handle {
+  position: absolute;
+  top: calc(50% - $handle-height / 2);
+  left: var(--center);
+  width: var(--handle);
+  height: $handle-height;
+  border-radius: calc($handle-width / 2);
+  background: var(--omr-color-primary);
+  transform: translateX(-50%);
+  transition: width motion.$effects;
+
+  input:focus-visible ~ & {
+    outline: var(--omr-state-focus-ring-width) solid var(--omr-color-secondary);
+    outline-offset: var(--omr-state-focus-ring-offset);
+  }
+}
+
+.root:has(input:disabled) {
+  .header {
+    opacity: 0.38;
+  }
+
+  .active,
+  .handle {
+    background: color-mix(in srgb, var(--omr-color-on-surface) 38%, transparent);
+  }
+
+  .inactive {
+    background: color-mix(in srgb, var(--omr-color-on-surface) 12%, transparent);
+
+    &::after {
+      background: color-mix(in srgb, var(--omr-color-on-surface) 38%, transparent);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handle {
+    transition: none;
+  }
+}
