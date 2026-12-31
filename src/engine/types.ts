@@ -16,3 +16,50 @@ export type PaperSurface = {
 
 /** 紙の上の線分。縦か横に限る */
 export type GuideLine = { x1: number; y1: number; x2: number; y2: number }
+
+/** 筆の軌跡の 1 点。筆圧の補完と感度の調整は済んでいる */
+export type Sample = {
+  x: number
+  y: number
+  /** ストローク開始からの経過時間(ミリ秒) */
+  t: number
+  /** 0..1 */
+  pressure: number
+  /** 筆の軸が倒れている方位。+x が 0、+y(下)が π/2 */
+  azimuth: number
+  /** 筆の軸の立ち具合。垂直が π/2 */
+  altitude: number
+}
+
+export type BrushParams = {
+  /** いちばん強く押したときの太さ(mm) */
+  size: number
+  /** 起筆で穂先が向く方位。画面の左が 180°、左上が 225°(ラジアンで持つ) */
+  angle: number
+}
+
+export type InkParams = {
+  /** 墨の濃さ。0..1 */
+  density: number
+}
+
+export type Stroke = {
+  id: string
+  /** 本文と、小筆で書く名前(PLAN の拡張 B) */
+  layer: 'main' | 'name'
+  seed: number
+  /** 書いた時点の設定の写し。後から設定を変えても、書いた線は変わらない */
+  brush: BrushParams
+  ink: InkParams
+  samples: readonly Sample[]
+}
+
+/** 筆が紙に触れている、ある瞬間の形。腹の円と穂先の円を包む、しずく形 */
+export type Dab = {
+  x: number
+  y: number
+  radius: number
+  tipX: number
+  tipY: number
+  tipRadius: number
+}

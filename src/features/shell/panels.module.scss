@@ -24,3 +24,11 @@
   height: 64px;
   border-radius: 8px;
 }
+
+.switchRow {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  font: 400 16px/24px var(--omr-typescale-font-family-body-large);
+}

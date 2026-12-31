@@ -1,0 +1,36 @@
+.shapes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.panel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  width: 220px;
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+  border-radius: 16px;
+  background: var(--omr-color-surface-container);
+  box-shadow: var(--omr-elevation-level2);
+
+  &[data-open='false'] {
+    width: auto;
+  }
+}
+
+.content {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

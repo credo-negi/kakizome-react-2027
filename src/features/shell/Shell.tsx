@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
+import { useArtwork } from '../../state/artwork'
 import { BottomSheet, FloatingToolbar, SideSheet, ToolbarButton } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
 import { Stage } from '../stage/Stage'
@@ -11,13 +12,34 @@ const TOOLS: PanelId[] = ['brush', 'ink', 'paper']
 /** 広い画面、または横向きのスマホ。Shell.module.scss の条件と揃える */
 const SIDE_LAYOUT = '(min-width: 840px), (orientation: landscape) and (max-height: 480px)'
 
-export function Shell() {
+export type ShellProps = {
+  /** 書き味の調整画面(?tune)を重ねるため */
+  Overlay?: ComponentType<{ stageRef: RefObject<PaperStage | null> }>
+}
+
+export function Shell({ Overlay }: ShellProps) {
   const isSide = useMediaQuery(SIDE_LAYOUT)
   const [isOpen, setIsOpen] = useState(false)
   // 閉じる動きの間も中身を残すため、開閉とは別に持つ
   const [panel, setPanel] = useState<PanelId>('brush')
   const shell = useRef<HTMLDivElement>(null)
   const stage = useRef<PaperStage>(null)
+  const canUndo = useArtwork((state) => state.strokes.length > 0)
+  const canRedo = useArtwork((state) => state.undone.length > 0)
+  const { undo, redo } = useArtwork.getState()
+
+  useEffect(() => {
+    function handleKeyDown(event: globalThis.KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
+      event.preventDefault()
+      // 書いている途中では戻さない
+      if (shell.current?.hasAttribute('data-writing')) return
+      if (event.shiftKey) redo()
+      else undo()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [undo, redo])
 
   function toggle(next: PanelId) {
     setIsOpen(!(isOpen && panel === next))
@@ -46,20 +68,15 @@ export function Shell() {
   return (
     <div ref={shell} className={styles.shell}>
       <h1 className={styles.visuallyHidden}>書き初め</h1>
-      <div
-        className={styles.stage}
-        onPointerDown={() => setWriting(true)}
-        onPointerUp={() => setWriting(false)}
-        onPointerCancel={() => setWriting(false)}
-      >
-        <Stage stageRef={stage} />
+      <div className={styles.stage}>
+        <Stage stageRef={stage} onWritingChange={setWriting} />
       </div>
 
       <div className={styles.toolbar}>
         <FloatingToolbar aria-label="道具" orientation={isSide ? 'vertical' : 'horizontal'}>
           {TOOLS.map(renderTool)}
-          <ToolbarButton icon="undo" label="戻す" disabled />
-          <ToolbarButton icon="redo" label="やり直す" disabled />
+          <ToolbarButton icon="undo" label="戻す" disabled={!canUndo} onClick={undo} />
+          <ToolbarButton icon="redo" label="やり直す" disabled={!canRedo} onClick={redo} />
           {renderTool('more')}
         </FloatingToolbar>
       </div>
@@ -79,6 +96,7 @@ export function Shell() {
           </BottomSheet.Main>
         </BottomSheet>
       )}
+      {Overlay && <Overlay stageRef={stage} />}
     </div>
   )
 }

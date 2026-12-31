@@ -137,11 +137,91 @@ uniform vec4 u_color;
 out vec4 color;
 void main() { color = u_color; }`
 
-/** 墨の濃度(R)に色を付ける。乗算済みアルファ */
-export const INK_FRAGMENT = `#version 300 es
+/** しずく形を 1 つずつ描く。墨のテクスチャは 1 行目が紙の上端、画面は上下が逆 */
+export const DAB_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 a_belly;  // x, y, 半径(mm)
+layout(location = 1) in vec3 a_tip;
+uniform vec3 u_view;
+uniform vec2 u_viewport;
+uniform float u_upward;                // 画面へは -1、テクスチャへは 1
+uniform float u_mmPerPx;
+out vec2 v_mm;
+flat out vec3 v_belly;
+flat out vec3 v_tip;
+void main() {
+  vec2 low = min(a_belly.xy - a_belly.z, a_tip.xy - a_tip.z) - u_mmPerPx;
+  vec2 high = max(a_belly.xy + a_belly.z, a_tip.xy + a_tip.z) + u_mmPerPx;
+  v_mm = mix(low, high, vec2(gl_VertexID & 1, gl_VertexID >> 1));
+  v_belly = a_belly;
+  v_tip = a_tip;
+  vec2 ndc = (v_mm * u_view.x + u_view.yz) / u_viewport * 2.0 - 1.0;
+  gl_Position = vec4(ndc.x, ndc.y * u_upward, 0.0, 1.0);
+}`
+
+export const DAB_FRAGMENT = `#version 300 es
+precision highp float;
+uniform float u_mmPerPx;
+in vec2 v_mm;
+flat in vec3 v_belly;
+flat in vec3 v_tip;
+out vec4 color;
+
+/** 2 つの円と、その共通接線で囲んだ形までの距離。内側が負 */
+float distanceToDab(vec2 p) {
+  vec2 axis = v_tip.xy - v_belly.xy;
+  float span = length(axis);
+  float slant = v_belly.z - v_tip.z;
+  // 穂先の円が腹の円に入っている間は、ただの円
+  if (span <= abs(slant) + 1e-4) return length(p - v_belly.xy) - max(v_belly.z, v_tip.z);
+  vec2 along = axis / span;
+  vec2 q = p - v_belly.xy;
+  vec2 local = vec2(abs(q.x * along.y - q.y * along.x), dot(q, along));
+  float s = slant / span;
+  float c = sqrt(1.0 - s * s);
+  // 接線に沿った位置で、腹の円・接線・穂先の円のどれに近いかが決まる
+  float w = local.y * c - local.x * s;
+  if (w <= 0.0) return length(q) - v_belly.z;
+  if (w >= span * c) return length(p - v_tip.xy) - v_tip.z;
+  return local.x * c + local.y * s - v_belly.z;
+}
+
+void main() {
+  color = vec4(clamp(0.5 - distanceToDab(v_mm) / u_mmPerPx, 0.0, 1.0));
+}`
+
+/** 書き終えた 1 画を、確定した墨に重ねる */
+export const COMMIT_FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D u_source;
+uniform float u_density;
+out vec4 color;
+void main() { color = vec4(texelFetch(u_source, ivec2(gl_FragCoord.xy), 0).r * u_density); }`
+
+/** 確定した墨・書いている 1 画・その先端の仮の表示を合わせて色を付ける。乗算済みアルファ */
+export const INK_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D u_ink;
+uniform sampler2D u_stroke;
+uniform sampler2D u_preview;
 uniform vec4 u_color;
+uniform float u_density;
+uniform vec2 u_pixels;    // 0 なら仮の表示を使わない
+uniform int u_taps;       // 縮小表示で線がちらつかないよう、縦横にこの数だけ読んで均す
 in vec2 v_uv;
 out vec4 color;
-void main() { color = vec4(u_color.rgb, 1.0) * texture(u_source, v_uv).r; }`
+void main() {
+  vec2 pixel = vec2(dFdx(v_uv.x), dFdy(v_uv.y));
+  vec2 sum = vec2(0.0);
+  for (int y = 0; y < u_taps; y++) {
+    for (int x = 0; x < u_taps; x++) {
+      vec2 uv = v_uv + ((vec2(x, y) + 0.5) / float(u_taps) - 0.5) * pixel;
+      sum += vec2(texture(u_ink, uv).r, texture(u_stroke, uv).r);
+    }
+  }
+  sum /= float(u_taps * u_taps);
+  float stroke = sum.y;
+  if (u_pixels.x > 0.0) stroke = max(stroke, texture(u_preview, gl_FragCoord.xy / u_pixels).r);
+  float alpha = 1.0 - (1.0 - sum.x) * (1.0 - stroke * u_density);
+  color = vec4(u_color.rgb, 1.0) * alpha;
+}`

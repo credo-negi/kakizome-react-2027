@@ -1,6 +1,12 @@
 import type { Pinch, Point } from '../paper/viewport'
 
 export type ViewGestureHandlers = {
+  /** 2 本目の指が触れた。書いている途中などで動かせないときは false を返す */
+  canPinch: (now: number) => boolean
+  /** 1 本指でも紙を動かすか(ペンを使っているとき) */
+  isFingerForMoving: () => boolean
+  /** 指をすべて無視するか(ペンで書いている間の手のひら) */
+  ignoresTouch: () => boolean
   onPinchStart: (pinch: Pinch) => void
   onPinch: (pinch: Pinch) => void
   onPinchEnd: () => void
@@ -12,12 +18,15 @@ export type ViewGestureHandlers = {
 type SafariGestureEvent = UIEvent & { scale: number; clientX: number; clientY: number }
 
 /**
- * 紙の移動と拡大縮小の操作を受け取る。1 本指とペンは書くために空けておく。
+ * 紙の移動と拡大縮小の操作を受け取る。1 本指とペンは、StrokeInput が書くために使う。
  *
  * ホイールなどは passive: false でないと、ページ自体の拡大を止められない。
  * React の props では指定できないため、直接登録する。
  */
-export function attachViewGestures(element: HTMLElement, handlers: ViewGestureHandlers): () => void {
+export function attachViewGestures(
+  element: HTMLElement,
+  handlers: ViewGestureHandlers,
+): { cancel: () => void; dispose: () => void } {
   const touches = new Map<number, Point>()
   let isPinching = false
   let drag: { id: number; at: Point } | null = null
@@ -36,7 +45,8 @@ export function attachViewGestures(element: HTMLElement, handlers: ViewGestureHa
   function handlePointerDown(event: PointerEvent) {
     if (event.pointerType === 'touch') {
       // 3 本目からは無視する
-      if (touches.size >= 2) return
+      if (touches.size >= 2 || handlers.ignoresTouch()) return
+      if (touches.size === 1 && !handlers.canPinch(event.timeStamp)) return
       touches.set(event.pointerId, local(event))
       if (touches.size === 2) {
         isPinching = true
@@ -56,8 +66,11 @@ export function attachViewGestures(element: HTMLElement, handlers: ViewGestureHa
       handlers.onPan(at.x - drag.at.x, at.y - drag.at.y)
       drag.at = at
     } else if (touches.has(event.pointerId)) {
-      touches.set(event.pointerId, local(event))
+      const from = touches.get(event.pointerId)!
+      const to = local(event)
+      touches.set(event.pointerId, to)
       if (isPinching) handlers.onPinch(currentPinch())
+      else if (handlers.isFingerForMoving()) handlers.onPan(to.x - from.x, to.y - from.y)
     }
   }
 
@@ -67,6 +80,13 @@ export function attachViewGestures(element: HTMLElement, handlers: ViewGestureHa
     isPinching = false
     // 残った 1 本で続けて動かさない。書き始めたと誤解されるのも防ぐ
     touches.clear()
+    handlers.onPinchEnd()
+  }
+
+  function cancel() {
+    touches.clear()
+    if (!isPinching) return
+    isPinching = false
     handlers.onPinchEnd()
   }
 
@@ -107,5 +127,5 @@ export function attachViewGestures(element: HTMLElement, handlers: ViewGestureHa
   element.addEventListener('wheel', handleWheel, { signal, passive: false })
   element.addEventListener('gesturestart', handleGestureStart, { signal, passive: false })
   element.addEventListener('gesturechange', handleGestureChange, { signal, passive: false })
-  return () => abort.abort()
+  return { cancel, dispose: () => abort.abort() }
 }

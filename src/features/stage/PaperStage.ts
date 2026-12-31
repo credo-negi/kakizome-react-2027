@@ -1,5 +1,10 @@
-import { Renderer, type Viewport } from '../../engine/render/Renderer'
-import type { GuideLine, PaperSurface, View } from '../../engine/types'
+import { BrushTip } from '../../engine/brush/BrushTip'
+import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
+import { Renderer, type Overview, type Viewport } from '../../engine/render/Renderer'
+import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Stroke, View } from '../../engine/types'
+import { FLICK, type FlickParams } from '../../input/flick'
+import { StrokeInput } from '../../input/strokeInput'
+import { StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
 import { attachViewGestures } from '../../input/viewGestures'
 import {
   clampView, fitView, interpolateView, panView, pinchView, toPaper, zoomView, type Area, type Pinch, type Point,
@@ -8,12 +13,34 @@ import {
 const SETTLE_MS = 280
 /** 操作が止まってから、紙の質感を細かく描き直すまでの時間 */
 const REFINE_MS = 120
+/** 全体図の大きさの上限(CSS px) */
+const OVERVIEW_SIZE = { width: 72, height: 96 }
+/** 指で書くとき、筆先を指よりどれだけ上に出すか(CSS px) */
+const FINGER_OFFSET = 44
 const EMPTY_AREA: Area = { left: 0, top: 0, width: 1, height: 1 }
 
 export type PaperStageOptions = {
   /** 全体表示かどうかが変わったとき */
   onFitChange: (isFit: boolean) => void
+  /** 書き始めと書き終わり。書いている間に React を描き直さないこと */
+  onWritingChange: (isWriting: boolean) => void
+  /** 1 画を書き終えた。samples は書いた軌跡 */
+  onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'samples'>) => void
+  tools: () => { brush: BrushParams; ink: InkParams; fingerOffset: boolean; fingerWithPen: boolean }
 }
+
+type LiveStroke = {
+  brush: BrushParams
+  ink: InkParams
+  tip: BrushTip
+  recorder: StrokeRecorder
+  /** 確定したが、まだ描いていない形 */
+  pending: Dab[]
+  predicted: readonly Sample[]
+}
+
+/** 書き味の調整画面に渡す、描いたフレームの情報 */
+export type StageFrame = { view: View; samples: readonly Sample[]; brush: BrushParams | null }
 
 /**
  * 紙の表示と操作。React の外で動き、変化があったフレームだけ描く。
@@ -25,6 +52,7 @@ export class PaperStage {
   readonly #canvas: HTMLCanvasElement
   readonly #options: PaperStageOptions
   readonly #cleanups: (() => void)[] = []
+  readonly #cancelGestures: () => void
 
   #renderer: Renderer
   #surface: PaperSurface | null = null
@@ -34,6 +62,14 @@ export class PaperStage {
   #view: View = { scale: 1, x: 0, y: 0 }
   #isFit = true
   #isMoving = false
+  #strokes: readonly Stroke[] = []
+  #live: LiveStroke | null = null
+  #model: BrushModel = BRUSH_MODEL
+  /** 書き味の調整画面(?tune)が使う */
+  synthesis: SynthesisParams = SYNTHESIS
+  flick: FlickParams = FLICK
+  observer: ((frame: StageFrame) => void) | null = null
+  readonly #input: StrokeInput
   #pinch: { view: View; start: Pinch } | null = null
   #settle: { from: View; to: View; startedAt: number } | null = null
   #frame = 0
@@ -50,27 +86,42 @@ export class PaperStage {
     const abort = new AbortController()
     canvas.addEventListener('webglcontextlost', (event) => event.preventDefault(), abort)
     canvas.addEventListener('webglcontextrestored', () => this.#restore(), abort)
+    // 2 本目の指が触れたとき、線を譲るかどうかを先に決められるよう、筆の入力を先に登録する
+    this.#input = new StrokeInput(element, {
+      onStart: (hasPressure) => this.#startStroke(hasPressure),
+      onSamples: (samples, predicted) => this.#extendStroke(samples, predicted),
+      onFinish: () => this.#finishStroke(),
+      onCancel: () => this.#endLive(),
+      canFingerWriteWithPen: () => options.tools().fingerWithPen,
+      fingerOffset: () => (options.tools().fingerOffset ? FINGER_OFFSET : 0),
+    })
+    const gestures = attachViewGestures(element, {
+      canPinch: (now) => this.#input.yieldToPinch(now),
+      isFingerForMoving: () => this.#input.isFingerForMoving,
+      ignoresTouch: () => this.#input.isWritingWithPen,
+      onPinchStart: (start) => {
+        this.#settle = null
+        this.#pinch = { view: this.#view, start }
+      },
+      onPinch: (now) => {
+        if (this.#pinch && this.#surface) {
+          this.#move(pinchView(this.#pinch.view, this.#pinch.start, now, this.#surface.size, this.#area))
+        }
+      },
+      onPinchEnd: () => {
+        const pivot = this.#pinch?.start.center
+        this.#pinch = null
+        if (this.#surface) this.#settleTo(clampView(this.#view, this.#surface.size, this.#area, pivot))
+      },
+      onPan: (dx, dy) => this.pan(dx, dy),
+      onZoom: (factor, pivot) => this.zoom(factor, pivot),
+    })
+    this.#cancelGestures = gestures.cancel
     this.#cleanups.push(
       () => resize.disconnect(),
       () => abort.abort(),
-      attachViewGestures(element, {
-        onPinchStart: (start) => {
-          this.#settle = null
-          this.#pinch = { view: this.#view, start }
-        },
-        onPinch: (now) => {
-          if (this.#pinch && this.#surface) {
-            this.#move(pinchView(this.#pinch.view, this.#pinch.start, now, this.#surface.size, this.#area))
-          }
-        },
-        onPinchEnd: () => {
-          const pivot = this.#pinch?.start.center
-          this.#pinch = null
-          if (this.#surface) this.#settleTo(clampView(this.#view, this.#surface.size, this.#area, pivot))
-        },
-        onPan: (dx, dy) => this.pan(dx, dy),
-        onZoom: (factor, pivot) => this.zoom(factor, pivot),
-      }),
+      () => this.#input.dispose(),
+      () => gestures.dispose(),
     )
   }
 
@@ -92,19 +143,32 @@ export class PaperStage {
     this.#requestFrame()
   }
 
+  setStrokes(strokes: readonly Stroke[]): void {
+    this.#strokes = strokes
+    this.#renderer.setStrokes(strokes)
+    this.#requestFrame()
+  }
+
+  /** 筆の性質を変えて、書いた線をすべて描き直す(?tune) */
+  setBrushModel(model: BrushModel): void {
+    this.#model = model
+    this.#renderer.setBrushModel(model)
+    this.#requestFrame()
+  }
+
   /** 紙全体が見える表示に戻す */
   fit(): void {
-    if (this.#surface) this.#settleTo(fitView(this.#surface.size, this.#area))
+    if (this.#surface && !this.#live) this.#settleTo(fitView(this.#surface.size, this.#area))
   }
 
   pan(dx: number, dy: number): void {
-    if (!this.#surface) return
+    if (!this.#surface || this.#live) return
     this.#settle = null
     this.#move(panView(this.#view, dx, dy, this.#surface.size, this.#area))
   }
 
   zoom(factor: number, pivot?: Point): void {
-    if (!this.#surface) return
+    if (!this.#surface || this.#live) return
     this.#settle = null
     const center = { x: this.#area.left + this.#area.width / 2, y: this.#area.top + this.#area.height / 2 }
     this.#move(zoomView(this.#view, factor, pivot ?? center, this.#surface.size, this.#area))
@@ -125,6 +189,61 @@ export class PaperStage {
     this.#renderer = new Renderer(this.#canvas)
     if (this.#surface) this.#renderer.setSurface(this.#surface)
     this.#renderer.setGuides(this.#guides)
+    this.#renderer.setBrushModel(this.#model)
+    this.#renderer.setStrokes(this.#strokes)
+    this.#requestFrame()
+  }
+
+  #startStroke(hasPressure: boolean): StrokeRecorder | null {
+    if (!this.#surface || this.#pinch) return null
+    // 動いている途中で書き始めたら、その場で止める
+    this.#settle = null
+    this.#cancelStalePinch()
+    const { brush, ink } = this.#options.tools()
+    const recorder = new StrokeRecorder({
+      brush,
+      hasPressure,
+      toPaper: (point) => toPaper(this.#view, point),
+      synthesis: this.synthesis,
+      flick: this.flick,
+      model: this.#model,
+    })
+    this.#live = { brush, ink, recorder, tip: new BrushTip(brush, this.#model), pending: [], predicted: [] }
+    this.#options.onWritingChange(true)
+    return recorder
+  }
+
+  /** ペンで書き始めたとき、先に触れていた手のひらを忘れる */
+  #cancelStalePinch(): void {
+    if (this.#input.isFingerForMoving) this.#cancelGestures()
+  }
+
+  #extendStroke(samples: readonly Sample[], predicted: readonly Sample[]): void {
+    const live = this.#live
+    if (!live) return
+    for (const sample of samples) live.pending.push(...live.tip.add(sample))
+    live.predicted = predicted
+    this.#requestFrame()
+  }
+
+  #finishStroke(): void {
+    const live = this.#live
+    this.#endLive()
+    if (!live || !this.#surface) return
+    const { width, height } = this.#surface.size
+    const { brush, ink, recorder } = live
+    const reach = brush.size
+    const touchesPaper = recorder.samples.some(
+      ({ x, y }) => x > -reach && y > -reach && x < width + reach && y < height + reach,
+    )
+    // 紙の外をなぞっただけの線は、取り消しの対象にもしない
+    if (touchesPaper) this.#options.onStroke({ brush, ink, samples: recorder.samples })
+  }
+
+  #endLive(): void {
+    this.#live = null
+    this.#renderer.clearLive()
+    this.#options.onWritingChange(false)
     this.#requestFrame()
   }
 
@@ -203,6 +322,11 @@ export class PaperStage {
     this.#frame = requestAnimationFrame((now) => {
       this.#frame = 0
       this.#advanceSettle(now)
+      if (this.#live) {
+        this.#input.tick(now)
+        // 筆を止めている間も墨が溜まるため、離すまで毎フレーム描く
+        this.#requestFrame()
+      }
       this.#draw()
     })
   }
@@ -217,11 +341,32 @@ export class PaperStage {
 
   #draw(): void {
     if (!this.#surface) return
-    this.#renderer.render(this.#view, this.#viewport, this.#isMoving)
+    const live = this.#live
+    if (live) this.#renderer.paintLive(live.pending.splice(0))
+    this.#renderer.render(this.#view, this.#viewport, {
+      isMoving: this.#isMoving,
+      live: live && { density: live.ink.density, tail: live.tip.preview(live.predicted) },
+      overview: this.#isFit ? null : this.#overview(),
+    })
+    const shown = live ? { samples: live.recorder.samples, brush: live.brush } : this.#strokes.at(-1)
+    this.observer?.({ view: this.#view, samples: shown?.samples ?? [], brush: shown?.brush ?? null })
     if (this.#isMoving) return
     // 動きが止まったときだけ付ける、紙の表示位置。テストと不具合の調査に使う
     const { scale, x, y } = this.#view
     const { width, height } = this.#surface.size
     this.#canvas.dataset.paperRect = [x, y, width * scale, height * scale].map((n) => n.toFixed(1)).join(' ')
+  }
+
+  #overview(): Overview {
+    const { size } = this.#surface!
+    const scale = Math.min(OVERVIEW_SIZE.width / size.width, OVERVIEW_SIZE.height / size.height)
+    const topLeft = toPaper(this.#view, { x: 0, y: 0 })
+    const bottomRight = toPaper(this.#view, { x: this.#viewport.width, y: this.#viewport.height })
+    const [left, top] = [Math.max(0, topLeft.x), Math.max(0, topLeft.y)]
+    const [right, bottom] = [Math.min(size.width, bottomRight.x), Math.min(size.height, bottomRight.y)]
+    return {
+      rect: [this.#area.left, this.#area.top, size.width * scale, size.height * scale],
+      visible: [left, top, Math.max(0, right - left), Math.max(0, bottom - top)],
+    }
   }
 }

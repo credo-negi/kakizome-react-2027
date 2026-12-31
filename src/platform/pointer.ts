@@ -11,3 +11,10 @@ export function getPointerSamples<T extends object>(event: T & CoalescingEvent<T
   const samples = event.getCoalescedEvents?.() ?? []
   return samples.length > 0 ? samples : [event]
 }
+
+type PredictingEvent<T> = { getPredictedEvents?: () => T[] }
+
+/** この先の動きの予測。無い環境では空を返す。仮の表示だけに使い、作品には残さない */
+export function getPredictedPoints<T extends object>(event: T & PredictingEvent<T>): T[] {
+  return event.getPredictedEvents?.() ?? []
+}

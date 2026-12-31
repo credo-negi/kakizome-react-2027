@@ -1,10 +1,12 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { PaperTextureId } from '../../engine/types'
 import { PAPERS, paperSize } from '../../paper/sizes'
 import { MAX_COLUMNS, rowRange, type Underlay } from '../../paper/underlay'
-import { usePaper } from '../../state/paper'
+import { createSeed } from '../../platform'
+import { useArtwork } from '../../state/artwork'
+import { usePaper, type Paper } from '../../state/paper'
 import { useSettings } from '../../state/settings'
-import { CardChoice, ChoiceGroup, Slider } from '../../ui'
+import { Button, CardChoice, ChoiceGroup, Dialog, Icon, Slider } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
 import styles from './panels.module.scss'
 
@@ -32,9 +34,49 @@ export function PaperPanel({ stageRef }: { stageRef: RefObject<PaperStage | null
   const updateUnderlay = (changes: Partial<Underlay>) => updateSettings({ underlay: { ...underlay, ...changes } })
   const size = paperSize(paper.id, paper.landscape)
   const rows = rowRange(size, underlay.columns)
+  const hasStrokes = useArtwork((state) => state.strokes.length > 0)
+  /** 書いた字を消してよいか、確かめている変更 */
+  const [pending, setPending] = useState<Partial<Paper> | null>(null)
+  const [isAsking, setIsAsking] = useState(false)
+
+  /** 字が消える変更は、確かめてから行う */
+  function changeSheet(changes: Partial<Paper>) {
+    if (hasStrokes) {
+      setPending(changes)
+      setIsAsking(true)
+    } else {
+      paper.update(changes)
+    }
+  }
+
+  function confirmChange() {
+    useArtwork.getState().clear()
+    if (pending) paper.update(pending)
+    setIsAsking(false)
+  }
 
   return (
     <div className={styles.stack}>
+      <div>
+        <Button
+          variant="filledTonal"
+          color="secondary"
+          size="m"
+          disabled={!hasStrokes}
+          icon={<Icon name="description" />}
+          onClick={() => changeSheet({ seed: createSeed() })}
+        >
+          新しい紙にする
+        </Button>
+      </div>
+      <Dialog open={isAsking} onOpenChange={setIsAsking} alert>
+        <Dialog.Headline>書いた字を消しますか?</Dialog.Headline>
+        <Dialog.SupportingText>新しい紙に替えると、今の字は消えて元に戻せません。</Dialog.SupportingText>
+        <Dialog.Actions>
+          <Button variant="text" onClick={() => setIsAsking(false)}>やめる</Button>
+          <Button variant="text" color="error" onClick={confirmChange}>消して替える</Button>
+        </Dialog.Actions>
+      </Dialog>
       <CardChoice
         label="大きさ"
         options={PAPERS.map(({ id, name, width, height }) => ({
@@ -44,14 +86,14 @@ export function PaperPanel({ stageRef }: { stageRef: RefObject<PaperStage | null
           preview: <PaperShape width={width} height={height} />,
         }))}
         value={paper.id}
-        onChange={(id) => paper.update({ id })}
+        onChange={(id) => changeSheet({ id })}
       />
       <p className={styles.note}>単位は mm です。学校や展覧会の決まりがあるときは、そちらに合わせてください。</p>
       <ChoiceGroup
         label="向き"
         options={[{ value: 'portrait', label: '縦' }, { value: 'landscape', label: '横' }]}
         value={paper.landscape ? 'landscape' : 'portrait'}
-        onChange={(value) => paper.update({ landscape: value === 'landscape' })}
+        onChange={(value) => changeSheet({ landscape: value === 'landscape' })}
       />
       <ChoiceGroup
         label="下敷き"

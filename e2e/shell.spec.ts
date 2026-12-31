@@ -87,10 +87,10 @@ for (const [width, height] of [[360, 740], [740, 360], [820, 1180], [1280, 800]]
 
 test('設定を閉じた直後に、紙に触れられる', async ({ page }) => {
   await page.goto('/')
-  const tool = page.getByRole('button', { name: '筆' })
+  const tool = page.getByRole('button', { name: '墨' })
   for (let i = 0; i < 3; i++) {
     await tool.click()
-    await expect(page.getByText('筆の設定は、まだ準備中です。')).toBeVisible()
+    await expect(page.getByText('墨の設定は、まだ準備中です。')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(tool).toBeFocused()

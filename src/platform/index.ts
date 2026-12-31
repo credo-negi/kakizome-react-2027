@@ -1,4 +1,4 @@
 export { capabilities } from './capabilities'
 export type { Capabilities } from './capabilities'
-export { createId } from './id'
-export { getPointerSamples } from './pointer'
+export { createId, createSeed } from './id'
+export { getPointerSamples, getPredictedPoints } from './pointer'

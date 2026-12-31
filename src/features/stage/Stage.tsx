@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { WebGLUnavailableError } from '../../engine/render/gl'
 import { paperSize } from '../../paper/sizes'
 import { guideLines } from '../../paper/underlay'
+import { createId, createSeed } from '../../platform'
+import { useArtwork } from '../../state/artwork'
 import { usePaper } from '../../state/paper'
 import { useSettings } from '../../state/settings'
 import { Icon, IconButton } from '../../ui'
@@ -11,9 +13,12 @@ import styles from './Stage.module.scss'
 export type StageProps = {
   /** 質感の見本など、紙を描く機能を他の画面から使うための参照 */
   stageRef: RefObject<PaperStage | null>
+  /** 書き始めと書き終わり。state を変えず、属性などで見た目だけを変えること */
+  onWritingChange: (isWriting: boolean) => void
 }
 
-export function Stage({ stageRef }: StageProps) {
+export function Stage({ stageRef, onWritingChange }: StageProps) {
+  const handleWritingChange = useEffectEvent(onWritingChange)
   const element = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [isFit, setIsFit] = useState(true)
@@ -22,7 +27,12 @@ export function Stage({ stageRef }: StageProps) {
   useEffect(() => {
     let stage: PaperStage
     try {
-      stage = new PaperStage(element.current!, canvas.current!, { onFitChange: setIsFit })
+      stage = new PaperStage(element.current!, canvas.current!, {
+        onFitChange: setIsFit,
+        onWritingChange: (isWriting) => handleWritingChange(isWriting),
+        onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main', seed: createSeed() }),
+        tools: () => useSettings.getState(),
+      })
     } catch (error) {
       if (!(error instanceof WebGLUnavailableError)) throw error
       // oxlint-disable-next-line react/set-state-in-effect -- canvas を作るまで、使えるかどうか分からない
@@ -44,8 +54,10 @@ export function Stage({ stageRef }: StageProps) {
       applyPaper()
       applyGuides()
     }
+    const applyStrokes = () => stage.setStrokes(useArtwork.getState().strokes)
     applyAll()
-    const cleanups = [usePaper.subscribe(applyAll), useSettings.subscribe(applyGuides)]
+    applyStrokes()
+    const cleanups = [useArtwork.subscribe(applyStrokes), usePaper.subscribe(applyAll), useSettings.subscribe(applyGuides)]
     return () => {
       for (const cleanup of cleanups) cleanup()
       stage.dispose()
