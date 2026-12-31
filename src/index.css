@@ -22,3 +22,8 @@ body {
   margin: 0;
   font-family: var(--omr-typescale-font-family-body-large);
 }
+
+/* フォントを読み込めるまで、アイコン名の文字を見せない */
+:root:not([data-icons-ready]) .material-symbols-outlined {
+  visibility: hidden;
+}

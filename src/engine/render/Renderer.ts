@@ -1,0 +1,214 @@
+import type { GuideLine, PaperSurface, Size, View } from '../types'
+import { createProgram, createTarget, WebGLUnavailableError, type Program, type Target } from './gl'
+import { PAPER_TEXTURES } from './paperTextures'
+import { pxPerMm, textureSize } from './resolution'
+import {
+  COPY_FRAGMENT, FLAT_FRAGMENT, INK_FRAGMENT, PAPER_FRAGMENT, RECT_VERTEX, SHADOW_FRAGMENT,
+} from './shaders'
+
+/** 表示領域。width と height は CSS ピクセル */
+export type Viewport = Size & { pixelRatio: number }
+
+const INK_COLOR = [0.078, 0.067, 0.059, 1] as const
+/** 下敷きの線が紙を透けて見える色。乗算済みアルファ */
+const GUIDE_COLOR = [0.62, 0.21, 0.23].map((c) => c * 0.4).concat(0.4) as [number, number, number, number]
+const GUIDE_WIDTH_PX = 1.25
+const SHADOW_PX = 14
+
+type Rect = readonly [x: number, y: number, width: number, height: number]
+type Frame = { view: View; viewport: Viewport }
+
+/** 紙・下敷き・墨を重ねて画面に描く */
+export class Renderer {
+  readonly #gl: WebGL2RenderingContext
+  readonly #programs: Record<'shadow' | 'paper' | 'copy' | 'flat' | 'ink', Program>
+  /**
+   * 下から順に描く。お手本は墨の前、落款は墨の後に差し込む(PLAN の拡張 A・B)。
+   */
+  readonly #stages: ((frame: Frame) => void)[]
+
+  #surface: PaperSurface | null = null
+  #guides: readonly GuideLine[] = []
+  #ink: Target | null = null
+  #paperCache: Target | null = null
+  /** #paperCache を作ったときの条件。変わらなければ描き直さない */
+  #paperCacheKey = ''
+
+  constructor(canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true })
+    if (!gl) throw new WebGLUnavailableError()
+    this.#gl = gl
+    this.#programs = {
+      shadow: createProgram(gl, RECT_VERTEX, SHADOW_FRAGMENT),
+      paper: createProgram(gl, RECT_VERTEX, PAPER_FRAGMENT),
+      copy: createProgram(gl, RECT_VERTEX, COPY_FRAGMENT),
+      flat: createProgram(gl, RECT_VERTEX, FLAT_FRAGMENT),
+      ink: createProgram(gl, RECT_VERTEX, INK_FRAGMENT),
+    }
+    this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawInk]
+  }
+
+  /** 墨のテクスチャの大きさ。確保に失敗して粗くしたときは、その値になる */
+  get inkSize(): Size | null {
+    return this.#ink && { width: this.#ink.width, height: this.#ink.height }
+  }
+
+  setSurface(surface: PaperSurface): void {
+    const previous = this.#surface?.size
+    this.#surface = surface
+    if (previous?.width === surface.size.width && previous.height === surface.size.height) return
+    this.#ink?.dispose()
+    this.#ink = this.#createInk(surface.size)
+  }
+
+  setGuides(guides: readonly GuideLine[]): void {
+    this.#guides = guides
+  }
+
+  /** isMoving の間は、紙の質感を半分の細かさで計算して軽くする */
+  render(view: View, viewport: Viewport, isMoving = false): void {
+    const gl = this.#gl
+    if (!this.#surface || gl.isContextLost()) return
+    const frame = { view, viewport }
+    this.#updatePaperCache(frame, isMoving ? 0.5 : 1)
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    for (const stage of this.#stages) stage(frame)
+    gl.disable(gl.BLEND)
+  }
+
+  /** 質感の見本。pixels 四方を、1mm あたり scale 画素で描く */
+  renderSwatch(surface: Omit<PaperSurface, 'size'>, pixels: number, scale: number): ImageData | null {
+    const gl = this.#gl
+    const target = createTarget(gl, pixels, pixels, 'RGBA8')
+    if (!target) return null
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer)
+    gl.viewport(0, 0, pixels, pixels)
+    const side = pixels / scale
+    const frame = { view: { scale, x: 0, y: 0 }, viewport: { width: pixels, height: pixels, pixelRatio: 1 } }
+    this.#shadePaper(surface, frame, [0, 0, side, side], 1 / scale)
+    const data = new Uint8ClampedArray(pixels * pixels * 4)
+    gl.readPixels(0, 0, pixels, pixels, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    target.dispose()
+    return new ImageData(data, pixels, pixels)
+  }
+
+  /** 同じ canvas で作り直せるよう、コンテキスト自体は手放さない */
+  dispose(): void {
+    this.#ink?.dispose()
+    this.#paperCache?.dispose()
+    for (const program of Object.values(this.#programs)) program.dispose()
+  }
+
+  #createInk(size: Size): Target | null {
+    const gl = this.#gl
+    let scale = pxPerMm(size, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+    // メモリが足りない端末では、粗くして確保し直す
+    for (let attempt = 0; attempt < 5; attempt++, scale *= 0.7) {
+      const { width, height } = textureSize(size, scale)
+      const target = createTarget(gl, width, height, 'R8')
+      if (target || gl.isContextLost()) return target
+    }
+    throw new Error('墨を置く領域を確保できません')
+  }
+
+  #updatePaperCache({ view, viewport }: Frame, quality: number): void {
+    const gl = this.#gl
+    const surface = this.#surface!
+    const width = Math.max(1, Math.round(gl.drawingBufferWidth * quality))
+    const height = Math.max(1, Math.round(gl.drawingBufferHeight * quality))
+    const { texture, textureStrength, seed, size } = surface
+    const key = JSON.stringify([view, viewport, width, height, texture, textureStrength, seed, size])
+    if (key === this.#paperCacheKey) return
+    if (this.#paperCache?.width !== width || this.#paperCache.height !== height) {
+      this.#paperCache?.dispose()
+      this.#paperCache = createTarget(gl, width, height, 'RGBA8')
+    }
+    if (!this.#paperCache) return
+    this.#paperCacheKey = key
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.#paperCache.framebuffer)
+    gl.viewport(0, 0, width, height)
+    // 縁の画素が欠けないよう、紙より少し広く計算しておく
+    const margin = 4 / view.scale
+    this.#shadePaper(
+      surface,
+      { view, viewport },
+      [-margin, -margin, size.width + 2 * margin, size.height + 2 * margin],
+      1 / (view.scale * viewport.pixelRatio * quality),
+    )
+  }
+
+  #shadePaper(surface: Omit<PaperSurface, 'size'>, frame: Frame, rect: Rect, mmPerPx: number): void {
+    const gl = this.#gl
+    const program = this.#programs.paper
+    const { tint, cloud, grain, fibre, longFibre } = PAPER_TEXTURES[surface.texture]
+    const strength = surface.textureStrength
+    program.use()
+    gl.uniform1ui(program.uniform('u_seed'), surface.seed)
+    gl.uniform3f(program.uniform('u_tint'), ...tint)
+    gl.uniform4f(program.uniform('u_texture'), cloud * strength, grain * strength, fibre * strength, longFibre * strength)
+    gl.uniform1f(program.uniform('u_mmPerPx'), mmPerPx)
+    this.#drawRect(program, frame, rect)
+  }
+
+  #drawRect(program: Program, { view, viewport }: Frame, rect: Rect): void {
+    const gl = this.#gl
+    gl.uniform4f(program.uniform('u_rect'), ...rect)
+    gl.uniform3f(program.uniform('u_view'), view.scale, view.x, view.y)
+    gl.uniform2f(program.uniform('u_viewport'), viewport.width, viewport.height)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+  }
+
+  #paperRect(): Rect {
+    const { width, height } = this.#surface!.size
+    return [0, 0, width, height]
+  }
+
+  readonly #drawShadow = (frame: Frame): void => {
+    const gl = this.#gl
+    const program = this.#programs.shadow
+    const { width, height } = this.#surface!.size
+    const margin = SHADOW_PX / frame.view.scale
+    program.use()
+    gl.uniform2f(program.uniform('u_size'), width, height)
+    gl.uniform1f(program.uniform('u_mmPerPx'), 1 / frame.view.scale)
+    this.#drawRect(program, frame, [-margin, -margin, width + 2 * margin, height + 2 * margin])
+  }
+
+  readonly #drawPaper = (frame: Frame): void => {
+    if (!this.#paperCache) return
+    const gl = this.#gl
+    const program = this.#programs.copy
+    program.use()
+    gl.bindTexture(gl.TEXTURE_2D, this.#paperCache.texture)
+    gl.uniform2f(program.uniform('u_pixels'), gl.drawingBufferWidth, gl.drawingBufferHeight)
+    this.#drawRect(program, frame, this.#paperRect())
+  }
+
+  readonly #drawGuides = (frame: Frame): void => {
+    if (this.#guides.length === 0) return
+    const program = this.#programs.flat
+    // 拡大率に関わらず、画面上の太さを一定にする
+    const width = GUIDE_WIDTH_PX / frame.view.scale
+    program.use()
+    this.#gl.uniform4f(program.uniform('u_color'), ...GUIDE_COLOR)
+    for (const { x1, y1, x2, y2 } of this.#guides) {
+      this.#drawRect(program, frame, [x1 - width / 2, y1 - width / 2, x2 - x1 + width, y2 - y1 + width])
+    }
+  }
+
+  readonly #drawInk = (frame: Frame): void => {
+    if (!this.#ink) return
+    const program = this.#programs.ink
+    program.use()
+    this.#gl.bindTexture(this.#gl.TEXTURE_2D, this.#ink.texture)
+    this.#gl.uniform4f(program.uniform('u_color'), ...INK_COLOR)
+    this.#drawRect(program, frame, this.#paperRect())
+  }
+}

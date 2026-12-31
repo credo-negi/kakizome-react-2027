@@ -13,31 +13,9 @@
 }
 
 .stage {
-  display: grid;
+  display: flex;
   flex: 1;
   min-width: 0;
-  place-items: center;
-  // 端のスワイプで前の画面へ戻る操作と重ならないよう、左右を空ける
-  padding: calc(16px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
-    calc(96px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  container-type: size;
-
-  @include side-layout {
-    padding: calc(16px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
-      calc(16px + env(safe-area-inset-bottom)) calc(112px + env(safe-area-inset-left));
-  }
-}
-
-// Phase 2 で本物の紙に置き換える。それまでは半紙と同じ比率の白い面
-.paper {
-  aspect-ratio: 242 / 333;
-  width: min(100cqw, 100cqh * 242 / 333);
-  background: var(--paper-color);
-  box-shadow: var(--omr-elevation-level1);
 }
 
 .toolbar {

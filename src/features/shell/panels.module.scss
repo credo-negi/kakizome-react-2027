@@ -11,4 +11,16 @@
 .note {
   margin: 0;
   color: var(--omr-color-on-surface-variant);
+  font: 400 14px/20px var(--omr-typescale-font-family-body-medium);
+}
+
+.shape {
+  background: var(--paper-color);
+  box-shadow: var(--omr-elevation-level1);
+}
+
+.swatch {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
 }

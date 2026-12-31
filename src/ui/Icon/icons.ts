@@ -1,14 +1,34 @@
+const ICON_NAMES = [
+  'brush', 'close', 'delete', 'description', 'fit_screen', 'more_horiz', 'redo', 'undo', 'water_drop',
+] as const
+
+export type IconName = (typeof ICON_NAMES)[number]
+
+/** ライブラリの BottomSheet と SideSheet が内部で使うもの */
+const LIBRARY_ICON_NAMES = ['arrow_back', 'close', 'unfold_less', 'unfold_more']
+
 /**
- * index.html の icon_names と揃える(e2e で確認している)。
- * ライブラリの部品が内部で使う arrow_back / close / unfold_less / unfold_more も
- * index.html 側には必要。
+ * アイコンのフォントを、使う分だけ読み込む。
+ *
+ * index.html に置くと、配信が遅いときに画面全体が待たされるため、画面を出した後に読み込む。
+ * 読み込めるまでアイコンは隠れている(index.css)。
  */
-export type IconName =
-  | 'brush'
-  | 'close'
-  | 'delete'
-  | 'description'
-  | 'more_horiz'
-  | 'redo'
-  | 'undo'
-  | 'water_drop'
+export async function loadIcons(): Promise<void> {
+  // icon_names は名前順でないと受け付けられない
+  const names = [...new Set([...ICON_NAMES, ...LIBRARY_ICON_NAMES])].sort().join(',')
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = `https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:FILL@0..1&icon_names=${names}&display=block`
+  const loaded = new Promise((resolve, reject) => {
+    link.onload = resolve
+    link.onerror = reject
+  })
+  document.head.append(link)
+  try {
+    await loaded
+    const faces = await document.fonts.load("24px 'Material Symbols Outlined'", names)
+    if (faces.length > 0) document.documentElement.dataset.iconsReady = ''
+  } catch {
+    // 圏外など。ボタンには文字の名前もあるため、アイコンなしで続ける
+  }
+}

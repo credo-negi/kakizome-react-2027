@@ -8,7 +8,8 @@ if (!address) console.warn('LAN に接続していないため、HTTP の確認�
 
 const https = { baseURL: `https://localhost:${HTTPS_PORT}`, ignoreHTTPSErrors: true }
 const http = { baseURL: `http://${address}:${HTTP_PORT}` }
-const chromium = devices['Pixel 7']
+// ソフトウェア描画では紙の計算が重いため、GPU があれば使う
+const chromium = { ...devices['Pixel 7'], launchOptions: { args: ['--enable-gpu'] } }
 const webkit = devices['iPhone 15']
 
 export default defineConfig({

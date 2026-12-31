@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { paperRect } from './paperRect.ts'
 
 const ENJI = 'rgb(127, 29, 37)'
 
@@ -23,6 +24,25 @@ test('最初の描画から正しい色で、ライブラリの既定の緑が�
   await page.goto('/')
   await expect(page.getByRole('toolbar', { name: '道具' })).toBeVisible()
   expect(await page.evaluate(() => [...(window as unknown as { seenColors: Set<string> }).seenColors])).toEqual(['#7f1d25'])
+})
+
+test('アイコンの読み込みが遅くても、配色と画面はすぐに出る', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('https://fonts.googleapis.com/**', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/', { waitUntil: 'commit' })
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#1b1111')
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(27, 17, 17)')
+  await expect(page.locator('canvas[data-paper-rect]')).toBeAttached()
+  // 読み込めるまでは、アイコン名の文字を見せない
+  const icon = page.locator('.material-symbols-outlined').first()
+  await expect(icon).toHaveCSS('visibility', 'hidden')
+  release()
+  await expect(icon).toHaveCSS('visibility', 'visible')
 })
 
 test('端末の設定と、手で選んだ明るさに従う', async ({ page }) => {
@@ -53,8 +73,10 @@ for (const [width, height] of [[360, 740], [740, 360], [820, 1180], [1280, 800]]
     expect(toolbar.y).toBeGreaterThanOrEqual(8)
     expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width - 8)
     expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(height - 8)
-    const paper = (await page.getByTestId('stage').locator('> div').boundingBox())!
+    const paper = await paperRect(page)
     expect(paper.width).toBeGreaterThan(100)
+    expect(paper.x).toBeGreaterThanOrEqual(0)
+    expect(paper.x + paper.width).toBeLessThanOrEqual(width)
     const overlaps =
       paper.x < toolbar.x + toolbar.width && toolbar.x < paper.x + paper.width &&
       paper.y < toolbar.y + toolbar.height && toolbar.y < paper.y + paper.height
@@ -138,9 +160,9 @@ test('アイコンがすべて読み込まれ、横にはみ出さない', async
   await page.goto('/?gallery')
   await expect(page.getByRole('button', { name: '保存する' }).first()).toHaveCSS('background-color', ENJI)
   await expectNoSideScroll(page)
+  await expect(page.locator('html')).toHaveAttribute('data-icons-ready', '')
   // 読み込めたアイコンは 1 文字分の幅になり、読み込めないと名前の長さになる
   const wide = await page.evaluate(async () => {
-    await document.fonts.load("24px 'Material Symbols Outlined'", 'brush')
     const url = decodeURIComponent(document.querySelector<HTMLLinkElement>('link[href*="icon_names"]')!.href)
     const names = new Set(/icon_names=([^&]+)/.exec(url)![1]!.split(','))
     for (const icon of document.querySelectorAll('.material-symbols-outlined')) names.add(icon.textContent!)

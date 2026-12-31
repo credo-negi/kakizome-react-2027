@@ -15,6 +15,7 @@
 | Floating toolbar | 主な操作 | 自作 | ライブラリに無い |
 | ToolbarButton | ツールバーの中 | 自作 | 名前付きで 48×48px のものがライブラリに無い |
 | ChoiceGroup | 1 つを選ぶ | 自作 | ライブラリの `ButtonGroup`(connected)はボタンがつながらず離れて並び、選択中と非選択の色も近い |
+| CardChoice | 見本を見比べて 1 つを選ぶ | 自作 | ライブラリに無い |
 | Button / IconButton | 全般 | ライブラリ | 高さ 40px(s)なので、よく使うものは `size="m"` にする |
 | Switch | 入 / 切 | ライブラリ | |
 | BottomSheet / SideSheet | 設定 | ライブラリ | 閉じた直後に紙へ触れられ、フォーカスも戻る。中の Slider と指の操作が干渉しない |

@@ -1,0 +1,51 @@
+.root {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  // 紙を置く範囲。PaperStage がこの余白を読み取る。
+  // 端のスワイプで前の画面へ戻る操作と重ならないよう、左右を空ける
+  padding: calc(16px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+    calc(96px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+
+  // Shell.tsx の SIDE_LAYOUT と揃える
+  @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+    padding: calc(16px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+      calc(16px + env(safe-area-inset-bottom)) calc(112px + env(safe-area-inset-left));
+  }
+
+  &:focus-visible {
+    outline: var(--omr-state-focus-ring-width) solid var(--omr-color-secondary);
+    outline-offset: calc(-1 * var(--omr-state-focus-ring-width));
+  }
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fit {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
+}
+
+.unavailable {
+  position: absolute;
+  inset: 0;
+  max-width: 320px;
+  height: fit-content;
+  margin: auto;
+  padding: 16px;
+}

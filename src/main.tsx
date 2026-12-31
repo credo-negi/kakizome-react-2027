@@ -5,7 +5,7 @@ import './ui/theme/colors.css'
 import './index.css'
 import { App } from './App'
 import { useSettings } from './state/settings'
-import { applyColorScheme } from './ui'
+import { applyColorScheme, loadIcons } from './ui'
 
 // 最初の描画より前に配色を決める
 applyColorScheme(useSettings.getState().colorScheme)
@@ -16,3 +16,5 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+void loadIcons()

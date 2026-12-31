@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import { BottomSheet, FloatingToolbar, SideSheet, ToolbarButton } from '../../ui'
+import type { PaperStage } from '../stage/PaperStage'
+import { Stage } from '../stage/Stage'
 import { PANELS, type PanelId } from './panelInfo'
 import { PanelContent } from './panels'
 import styles from './Shell.module.scss'
@@ -15,6 +17,7 @@ export function Shell() {
   // 閉じる動きの間も中身を残すため、開閉とは別に持つ
   const [panel, setPanel] = useState<PanelId>('brush')
   const shell = useRef<HTMLDivElement>(null)
+  const stage = useRef<PaperStage>(null)
 
   function toggle(next: PanelId) {
     setIsOpen(!(isOpen && panel === next))
@@ -43,16 +46,14 @@ export function Shell() {
   return (
     <div ref={shell} className={styles.shell}>
       <h1 className={styles.visuallyHidden}>書き初め</h1>
-      <main
+      <div
         className={styles.stage}
-        data-testid="stage"
         onPointerDown={() => setWriting(true)}
         onPointerUp={() => setWriting(false)}
         onPointerCancel={() => setWriting(false)}
-        onLostPointerCapture={() => setWriting(false)}
       >
-        <div className={styles.paper} />
-      </main>
+        <Stage stageRef={stage} />
+      </div>
 
       <div className={styles.toolbar}>
         <FloatingToolbar aria-label="道具" orientation={isSide ? 'vertical' : 'horizontal'}>
@@ -67,14 +68,14 @@ export function Shell() {
         <SideSheet variant="standard" width={320} open={isOpen} onOpenChange={setIsOpen}>
           <SideSheet.Header>{PANELS[panel].title}</SideSheet.Header>
           <SideSheet.Main>
-            <PanelContent panel={panel} />
+            <PanelContent panel={panel} stageRef={stage} />
           </SideSheet.Main>
         </SideSheet>
       ) : (
-        <BottomSheet open={isOpen} onOpenChange={setIsOpen} showCloseButton>
+        <BottomSheet open={isOpen} onOpenChange={setIsOpen} initialHeightRatio={0.5} showExpandButton showCloseButton>
           <BottomSheet.Title>{PANELS[panel].title}</BottomSheet.Title>
           <BottomSheet.Main>
-            <PanelContent panel={panel} />
+            <PanelContent panel={panel} stageRef={stage} />
           </BottomSheet.Main>
         </BottomSheet>
       )}
