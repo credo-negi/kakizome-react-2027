@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-ssr
+*.local
+*.log
+.DS_Store
+coverage
+playwright-report
+test-results
+.claude/settings.local.json
+*.pem
+*.key
+logs
+.idea
+*.sw?

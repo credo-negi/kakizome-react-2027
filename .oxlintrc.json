@@ -1,0 +1,55 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc"],
+  "ignorePatterns": ["dist", "vendor"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/only-export-components": ["error", { "allowConstantExport": true }],
+    "typescript/no-explicit-any": "error",
+    "no-restricted-imports": ["error", {
+      "paths": [{ "name": "often-material-react", "message": "UI 部品は src/ui から import する" }]
+    }],
+    "no-restricted-properties": ["error",
+      { "property": "getCoalescedEvents", "message": "src/platform を使う" },
+      { "property": "getPredictedEvents", "message": "src/platform を使う" },
+      { "property": "randomUUID", "message": "src/platform の createId を使う" },
+      { "object": "navigator", "property": "share", "message": "src/platform を使う" },
+      { "object": "navigator", "property": "canShare", "message": "src/platform を使う" },
+      { "object": "navigator", "property": "clipboard", "message": "src/platform を使う" }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/platform/**", "e2e/**"],
+      "rules": { "no-restricted-properties": "off" }
+    },
+    {
+      "files": ["src/ui/**", "src/main.tsx"],
+      "rules": { "no-restricted-imports": "off" }
+    },
+    {
+      "files": ["src/engine/**"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [
+            { "name": "react", "message": "engine は React に依存しない" },
+            { "name": "react-dom", "message": "engine は React に依存しない" },
+            { "name": "zustand", "message": "engine はストアに依存しない" },
+            { "name": "often-material-react", "message": "engine は UI に依存しない" }
+          ],
+          "patterns": [{
+            "group": ["**/input/**", "**/platform/**", "**/paper/**", "**/storage/**", "**/state/**", "**/ui/**", "**/features/**", "**/input", "**/platform", "**/paper", "**/storage", "**/state", "**/ui"],
+            "message": "engine は他の層を import しない"
+          }]
+        }],
+        "no-restricted-globals": ["error",
+          { "name": "Date", "message": "再生結果が変わるため engine では使わない" },
+          { "name": "performance", "message": "再生結果が変わるため engine では使わない" }
+        ],
+        "no-restricted-properties": ["error",
+          { "object": "Math", "property": "random", "message": "Stroke.seed から乱数を作る" }
+        ]
+      }
+    }
+  ]
+}
