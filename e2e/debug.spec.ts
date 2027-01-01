@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test'
 
-test('接続方法に応じて、使える機能を正しく示す', async ({ page }, testInfo) => {
+test('接続方法に応じて、使える機能を正しく示す', async ({ page, baseURL }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
 
   await page.goto('/?debug')
-  const isHttps = testInfo.project.name.endsWith('-https')
+  const isHttps = baseURL!.startsWith('https:')
   const rows = page.getByTestId('environment')
   await expect(rows.getByText('安全な接続(HTTPS)').locator('..')).toContainText(isHttps ? 'はい' : 'いいえ')
   await expect(rows.getByText('coalesced events').locator('..')).toContainText(isHttps ? '使える' : '使えない')

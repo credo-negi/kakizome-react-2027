@@ -12,6 +12,18 @@ const http = { baseURL: `http://${address}:${HTTP_PORT}` }
 const chromium = { ...devices['Pixel 7'], launchOptions: { args: ['--enable-gpu'] } }
 const webkit = devices['iPhone 15']
 
+// 手元に Chrome と Edge が要り、時間もかかるため、頼まれたときだけ確かめる
+// 画面の大きさは、テストが前提にしているスマホの幅に揃える
+const phone = { ...https, viewport: { width: 412, height: 839 }, deviceScaleFactor: 2, hasTouch: true }
+const others =
+  process.env.E2E_BROWSERS === 'all'
+    ? [
+        { name: 'firefox', use: { ...devices['Desktop Firefox'], ...phone } },
+        { name: 'chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome', ...phone } },
+        { name: 'edge', use: { ...devices['Desktop Edge'], channel: 'msedge', ...phone } },
+      ]
+    : []
+
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -26,6 +38,7 @@ export default defineConfig({
           { name: 'webkit-http', use: { ...webkit, ...http } },
         ]
       : []),
+    ...others,
   ],
   webServer: [
     {

@@ -44,7 +44,9 @@ export function ShareScreen({ stageRef, onClose }: ShareScreenProps) {
   useEffect(() => void requestPersistence(), [])
   useEffect(() => {
     const abort = new AbortController()
-    stageRef.current?.renderImage(options, abort.signal).then(
+    // 紙を表示できない端末では stage が無い
+    const image = stageRef.current?.renderImage(options, abort.signal) ?? Promise.reject(new Error('紙がありません'))
+    image.then(
       (blob) => {
         if (abort.signal.aborted) return
         const file = new File([blob], imageFileName(new Date()), { type: 'image/png' })

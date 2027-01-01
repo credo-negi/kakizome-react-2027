@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { Stroke } from '../engine/types'
 import { parseArtwork, type Artwork } from './artworkSchema'
 
@@ -73,6 +73,15 @@ export function saveDraft({ strokes, ...rest }: Artwork): Promise<void> {
     known = new Set(wanted.keys())
     await reconcile(db, wanted)
   })
+}
+
+/** 書きかけを消す。保存する場所がいっぱいでも消せるよう、置き場所ごと無くす */
+export async function clearDraft(): Promise<void> {
+  const db = await connection?.catch(() => null)
+  db?.close()
+  connection = null
+  known = new Set()
+  await deleteDB(NAME)
 }
 
 /** 別のタブが消した線を戻し、残していった線を片付ける。最後に保存したタブの内容が残る */

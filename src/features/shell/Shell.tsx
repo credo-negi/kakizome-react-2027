@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ComponentType, type RefObject } from 'react'
 import { useArtwork } from '../../state/artwork'
 import { BottomSheet, FAB, FloatingToolbar, Icon, SideSheet, ToolbarButton } from '../../ui'
 import { ShareScreen } from '../share/ShareScreen'
@@ -28,20 +28,37 @@ export function Shell({ Overlay }: ShellProps) {
   const stage = useRef<PaperStage>(null)
   const canUndo = useArtwork((state) => state.strokes.length > 0)
   const canRedo = useArtwork((state) => state.undone.length > 0)
-  const { undo, redo } = useArtwork.getState()
+  /** 紙の変化は見えない人に伝わらないため、取り消しの結果を読み上げる */
+  const [announcement, setAnnouncement] = useState({ id: 0, text: '' })
+  // 同じ文が続いても読み上げられるよう、毎回ちがう要素にする
+  const announce = (text: string) => setAnnouncement(({ id }) => ({ id: id + 1, text }))
+
+  function undo() {
+    useArtwork.getState().undo()
+    announce(`1 画戻しました。残り ${useArtwork.getState().strokes.length} 画`)
+  }
+
+  function redo() {
+    useArtwork.getState().redo()
+    announce(`やり直しました。全部で ${useArtwork.getState().strokes.length} 画`)
+  }
+
+  const handleShortcut = useEffectEvent((isRedo: boolean) => {
+    // 書いている途中と、画像を作っている間は戻さない
+    if (isSharing || shell.current?.hasAttribute('data-writing')) return
+    if (isRedo && canRedo) redo()
+    else if (!isRedo && canUndo) undo()
+  })
 
   useEffect(() => {
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
       event.preventDefault()
-      // 書いている途中と、画像を作っている間は戻さない
-      if (isSharing || shell.current?.hasAttribute('data-writing')) return
-      if (event.shiftKey) redo()
-      else undo()
+      handleShortcut(event.shiftKey)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [undo, redo, isSharing])
+  }, [])
 
   function toggle(next: PanelId) {
     setIsOpen(!(isOpen && panel === next))
@@ -70,6 +87,7 @@ export function Shell({ Overlay }: ShellProps) {
   return (
     <div ref={shell} className={styles.shell}>
       <h1 className={styles.visuallyHidden}>書き初め</h1>
+      <p role="status" className={styles.visuallyHidden}><span key={announcement.id}>{announcement.text}</span></p>
       <div className={styles.stage}>
         <Stage stageRef={stage} onWritingChange={setWriting} />
       </div>

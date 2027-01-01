@@ -55,6 +55,13 @@ function MorePanel() {
         <h3>設定</h3>
         <Button variant="outlined" onClick={() => setIsAsking(true)}>設定をはじめに戻す</Button>
       </section>
+      {/* 本番ビルドのときに作られるファイル(vite.config.ts) */}
+      {import.meta.env.PROD && (
+        <section>
+          <h3>このアプリについて</h3>
+          <Button variant="outlined" href="licenses.txt">使っているソフトウェアのライセンス</Button>
+        </section>
+      )}
       <Dialog open={isAsking} onOpenChange={setIsAsking} alert>
         <Dialog.Headline>設定をはじめに戻しますか?</Dialog.Headline>
         <Dialog.SupportingText>筆・墨・下敷きなどの設定が、最初の状態に戻ります。書いた字は消えません。</Dialog.SupportingText>

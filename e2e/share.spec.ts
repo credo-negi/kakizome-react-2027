@@ -178,7 +178,7 @@ test('コピーした画像を貼り付けられる', async ({ page, browserName
   await page.goto('/')
   await openShare(page)
   await page.getByRole('button', { name: 'コピー' }).click()
-  await expect(page.getByRole('status')).toHaveText(/コピー(しました|を試しました|できませんでした)/)
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText(/コピー(しました|を試しました|できませんでした)/)
   // 古い方法でも、貼り付けた先で画像が見えること
   if (browserName !== 'chromium' || !isHttp) return
   await page.getByRole('dialog').evaluate((dialog) => {

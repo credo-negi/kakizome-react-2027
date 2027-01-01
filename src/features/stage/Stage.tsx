@@ -4,6 +4,7 @@ import { paperSize } from '../../paper/sizes'
 import { guideLines } from '../../paper/underlay'
 import { createId } from '../../platform'
 import { useArtwork } from '../../state/artwork'
+import { useAutosave } from '../../state/autosave'
 import { usePaper } from '../../state/paper'
 import { gammaOf } from '../../input/StrokeRecorder'
 import { currentBrush, useSettings } from '../../state/settings'
@@ -26,12 +27,15 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
   const isManualInk = useSettings((state) => state.manualInk)
   const load = useArtwork((state) => state.load)
   const [isUnavailable, setIsUnavailable] = useState(false)
+  const [isLost, setIsLost] = useState(false)
+  const isSaved = useAutosave((state) => state.isWorking)
 
   useEffect(() => {
     let stage: PaperStage
     try {
       stage = new PaperStage(element.current!, canvas.current!, {
         onFitChange: setIsFit,
+        onLostChange: setIsLost,
         onWritingChange: (isWriting) => handleWritingChange(isWriting),
         onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main' }),
         tools: () => {
@@ -115,6 +119,17 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
         <p role="alert" className={styles.unavailable}>
           この端末では紙を表示できません。ブラウザを最新にするか、設定で「ハードウェア アクセラレーション」を有効にしてください。
         </p>
+      )}
+      {isLost && (
+        <div role="alert" className={styles.unavailable}>
+          <p>
+            紙を表示できなくなりました。
+            {isSaved
+              ? '書いた字は残っています。'
+              : '書いた字はこの端末に残せていないため、開き直すと消えます。少し待つと、元に戻ることがあります。'}
+          </p>
+          <Button onClick={() => location.reload()}>開き直す</Button>
+        </div>
       )}
       {isManualInk && (
         <div className={styles.ink}>

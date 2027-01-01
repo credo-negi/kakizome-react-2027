@@ -23,6 +23,19 @@ body {
   font-family: var(--omr-typescale-font-family-body-large);
 }
 
+/* ライブラリの部品も含めて、動きを止める。0 にすると終わりの通知が届かず、シートが閉じなくなる */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
 /* フォントを読み込めるまで、アイコン名の文字を見せない */
 :root:not([data-icons-ready]) .material-symbols-outlined {
   visibility: hidden;

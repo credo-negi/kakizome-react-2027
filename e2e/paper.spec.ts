@@ -95,7 +95,7 @@ test('全種類の紙を、縦と横で切り替えられる', async ({ page }) 
   })
   page.on('console', (message) => {
     // 見本を読み取るときに出る、速さについてのメモは除く
-    if (/webgl|gl_|shader/i.test(message.text()) && !message.text().includes('Performance')) errors.push(message.text())
+    if (/webgl|gl_|shader/i.test(message.text()) && !/Performance|expensive emulation/.test(message.text())) errors.push(message.text())
   })
   await page.goto('/')
   await page.getByRole('button', { name: '紙', exact: true }).click()

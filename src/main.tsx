@@ -4,6 +4,7 @@ import 'often-material-react/style.css'
 import './ui/theme/colors.css'
 import './index.css'
 import { App } from './App'
+import { ErrorBoundary } from './ErrorBoundary'
 import { startAutosave } from './state/autosave'
 import { startSavingSettings, useSettings } from './state/settings'
 import { applyColorScheme, loadIcons } from './ui'
@@ -19,7 +20,9 @@ if (!['debug', 'gallery', 'tune'].some((name) => query.has(name))) await startAu
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )
 

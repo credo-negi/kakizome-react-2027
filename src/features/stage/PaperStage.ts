@@ -18,6 +18,8 @@ const SETTLE_MS = 280
 const REFINE_MS = 120
 /** 全体図の大きさの上限(CSS px) */
 const OVERVIEW_SIZE = { width: 72, height: 96 }
+/** 描画の仕組みを失ってから、利用者に知らせるまでの時間。ふつうはすぐに戻る */
+const LOST_NOTICE_MS = 2000
 /** 指で書くとき、筆先を指よりどれだけ上に出すか(CSS px) */
 const FINGER_OFFSET = 44
 const EMPTY_AREA: Area = { left: 0, top: 0, width: 1, height: 1 }
@@ -38,6 +40,8 @@ export type PaperStageOptions = {
   onFitChange: (isFit: boolean) => void
   /** 書き始めと書き終わり。書いている間に React を描き直さないこと */
   onWritingChange: (isWriting: boolean) => void
+  /** 紙を描けなくなったまま戻らないとき true、戻ったら false */
+  onLostChange: (isLost: boolean) => void
   /** 1 画を書き終えた。samples は書いた軌跡 */
   onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'seed' | 'samples'>) => void
   tools: () => StageTools
@@ -94,6 +98,7 @@ export class PaperStage {
   #frame = 0
   #drawnAt = 0
   #refineTimer = 0
+  #lostTimer = 0
 
   constructor(element: HTMLElement, canvas: HTMLCanvasElement, options: PaperStageOptions) {
     this.#element = element
@@ -104,7 +109,11 @@ export class PaperStage {
     const resize = new ResizeObserver(() => this.#handleResize())
     resize.observe(element)
     const abort = new AbortController()
-    canvas.addEventListener('webglcontextlost', (event) => event.preventDefault(), abort)
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault()
+      clearTimeout(this.#lostTimer)
+      this.#lostTimer = window.setTimeout(() => options.onLostChange(true), LOST_NOTICE_MS)
+    }, abort)
     canvas.addEventListener('webglcontextrestored', () => this.#restore(), abort)
     // 2 本目の指が触れたとき、線を譲るかどうかを先に決められるよう、筆の入力を先に登録する
     this.#input = new StrokeInput(element, {
@@ -216,6 +225,7 @@ export class PaperStage {
   dispose(): void {
     cancelAnimationFrame(this.#frame)
     clearTimeout(this.#refineTimer)
+    clearTimeout(this.#lostTimer)
     for (const cleanup of this.#cleanups) cleanup()
     this.#renderer.dispose()
   }
@@ -226,6 +236,9 @@ export class PaperStage {
     this.#renderer.setGuides(this.#guides)
     this.#renderer.setBrushModel(this.#model)
     this.#renderer.setStrokes(this.#strokes)
+    // ここまで来れば描ける。途中で失敗したら、知らせが出るのに任せる
+    clearTimeout(this.#lostTimer)
+    this.#options.onLostChange(false)
     this.#requestFrame()
   }
 

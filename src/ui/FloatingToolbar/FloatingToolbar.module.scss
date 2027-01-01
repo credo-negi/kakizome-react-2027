@@ -98,6 +98,11 @@
 .label {
   font: 500 11px/16px var(--omr-typescale-font-family-label-small);
   white-space: nowrap;
+
+  // 表示を拡大したスマホなど。「やり直す」がボタンからはみ出さない大きさ
+  @media (max-width: 343px) {
+    font-size: 9.5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
