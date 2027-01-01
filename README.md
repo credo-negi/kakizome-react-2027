@@ -2,6 +2,8 @@
 
 スマホからペンタブレットまで、本格的な書き初めを楽しめる Web アプリです。
 
+**[書いてみる](https://credo-negi.github.io/kakizome-react-2027/)**
+
 ## できること
 
 - 指でも、筆圧や傾きの分かるペンでも書けます。とめ・はね・はらい、かすれ、にじみが出ます。
@@ -77,7 +79,11 @@ Firefox と、手元の Chrome・Edge でも確かめるには、`npx playwright
 
 ## 公開する
 
-`npm run build` で作られる `dist/` を、そのまま静的なサーバーに置けます。どのパスに置いても動きます。
+`main` に push すると、GitHub Actions が検査とビルドをして GitHub Pages に公開します
+([.github/workflows/deploy.yml](.github/workflows/deploy.yml))。初回だけ、リポジトリの Settings → Pages で
+Source を「GitHub Actions」にしてください。
+
+ほかの所に置くこともできます。`npm run build` で作られる `dist/` を、そのまま静的なサーバーに置けます。どのパスに置いても動きます。
 共有やペンの細かな入力のために、HTTPS で公開してください。`dist/licenses.txt` も必ず一緒に置きます。
 
 ## ライセンス
