@@ -2,6 +2,7 @@ import { applyRelease } from '../engine/brush/release'
 import type { BrushModel } from '../engine/brush/model'
 import type { BrushParams, Sample } from '../engine/types'
 import type { Point } from '../paper/viewport'
+import type { PressureRange } from './pressure'
 import { FLICK, flickForce, type FlickParams } from './flick'
 
 /** 端末から届いたままの点。位置は CSS px、時刻はミリ秒 */
@@ -27,9 +28,14 @@ export type SynthesisParams = {
 export const SYNTHESIS: Readonly<SynthesisParams> = { min: 0.25, max: 0.8, speed: 100, lag: 50 }
 
 /** 筆圧の感度。low 以下を 0、high 以上を 1 とし、間を gamma で曲げる */
-export type Sensitivity = { low: number; high: number; gamma: number }
+export type Sensitivity = PressureRange & { gamma: number }
 
 export const SENSITIVITY: Readonly<Sensitivity> = { low: 0.02, high: 0.9, gamma: 0.9 }
+
+/** 設定の感度(0..100、標準 50)を曲がり方にする。大きいほど、軽い力で太くなる */
+export function gammaOf(sensitivity: number): number {
+  return SENSITIVITY.gamma * 2 ** ((50 - sensitivity) / 35)
+}
 
 /** CSS px と画面上の mm の比(96dpi) */
 const PX_PER_SCREEN_MM = 96 / 25.4
@@ -195,8 +201,8 @@ export class StrokeRecorder {
   }
 
   #pressureOf(raw: RawPoint, elapsed: number): number {
+    const { low, high, gamma } = this.#options.sensitivity ?? SENSITIVITY
     if (this.#options.hasPressure) {
-      const { low, high, gamma } = this.#options.sensitivity ?? SENSITIVITY
       const pressure = Math.min(1, Math.max(0, (raw.pressure - low) / (high - low))) ** gamma
       const lag = PRESSURE_LAG.fast + (PRESSURE_LAG.still - PRESSURE_LAG.fast) * Math.exp(-this.#speed / 60)
       this.#unsmoothed.push(pressure)
@@ -212,7 +218,8 @@ export class StrokeRecorder {
       this.#cruise += (this.#pressure - this.#cruise) * (1 - Math.exp(-elapsed / 400))
     }
     this.#pressure += (target - this.#pressure) * (1 - Math.exp(-elapsed / lag))
-    return this.#pressure
+    // 指には本当の筆圧が無いが、感度の設定は同じように効かせる
+    return this.#pressure ** (gamma / SENSITIVITY.gamma)
   }
 }
 

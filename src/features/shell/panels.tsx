@@ -1,6 +1,6 @@
-import type { RefObject } from 'react'
+import { useState, type RefObject } from 'react'
 import { useSettings, type ColorSchemeSetting } from '../../state/settings'
-import { Button, ChoiceGroup } from '../../ui'
+import { Button, ChoiceGroup, Dialog } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
 import { BrushPanel } from './BrushPanel'
 import { InkPanel } from './InkPanel'
@@ -12,8 +12,8 @@ type PanelContentProps = { panel: PanelId; stageRef: RefObject<PaperStage | null
 
 export function PanelContent({ panel, stageRef }: PanelContentProps) {
   if (panel === 'paper') return <PaperPanel stageRef={stageRef} />
-  if (panel === 'brush') return <BrushPanel />
-  if (panel === 'ink') return <InkPanel />
+  if (panel === 'brush') return <BrushPanel stageRef={stageRef} />
+  if (panel === 'ink') return <InkPanel stageRef={stageRef} />
   return <MorePanel />
 }
 
@@ -25,7 +25,8 @@ const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
 
 function MorePanel() {
   const colorScheme = useSettings((state) => state.colorScheme)
-  const update = useSettings((state) => state.update)
+  const { update, reset } = useSettings.getState()
+  const [isAsking, setIsAsking] = useState(false)
   return (
     <div className={styles.stack}>
       <ChoiceGroup
@@ -40,6 +41,26 @@ function MorePanel() {
           この端末でできることを調べる
         </Button>
       </section>
+      <section>
+        <h3>設定</h3>
+        <Button variant="outlined" onClick={() => setIsAsking(true)}>設定をはじめに戻す</Button>
+      </section>
+      <Dialog open={isAsking} onOpenChange={setIsAsking} alert>
+        <Dialog.Headline>設定をはじめに戻しますか?</Dialog.Headline>
+        <Dialog.SupportingText>筆・墨・下敷きなどの設定が、最初の状態に戻ります。書いた字は消えません。</Dialog.SupportingText>
+        <Dialog.Actions>
+          <Button variant="text" onClick={() => setIsAsking(false)}>やめる</Button>
+          <Button
+            variant="text"
+            onClick={() => {
+              reset()
+              setIsAsking(false)
+            }}
+          >
+            戻す
+          </Button>
+        </Dialog.Actions>
+      </Dialog>
     </div>
   )
 }

@@ -5,7 +5,8 @@ import { guideLines } from '../../paper/underlay'
 import { createId } from '../../platform'
 import { useArtwork } from '../../state/artwork'
 import { usePaper } from '../../state/paper'
-import { useSettings } from '../../state/settings'
+import { gammaOf } from '../../input/StrokeRecorder'
+import { currentBrush, useSettings } from '../../state/settings'
 import { Button, Icon, IconButton } from '../../ui'
 import { PaperStage } from './PaperStage'
 import styles from './Stage.module.scss'
@@ -35,7 +36,15 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
         onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main' }),
         tools: () => {
           const settings = useSettings.getState()
-          return { ...settings, ink: { ...settings.ink, load: useArtwork.getState().load } }
+          return {
+            brush: currentBrush(settings),
+            ink: { ...settings.ink, load: useArtwork.getState().load },
+            gamma: gammaOf(settings.pressureSensitivity),
+            calibrationOf: (type) => (type === 'pen' || type === 'touch' ? settings.calibration[type] : null),
+            useTilt: settings.useTilt,
+            fingerOffset: settings.fingerOffset,
+            fingerWithPen: settings.fingerWithPen,
+          }
         },
       })
     } catch (error) {

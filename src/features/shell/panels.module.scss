@@ -32,3 +32,54 @@
   justify-content: space-between;
   font: 400 16px/24px var(--omr-typescale-font-family-body-large);
 }
+
+.sample {
+  margin: 0;
+
+  canvas {
+    display: block;
+    width: 100%;
+    border-radius: 16px;
+  }
+
+  figcaption {
+    margin-top: 4px;
+  }
+}
+
+.angle {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.fill {
+  flex: 1;
+  min-width: 0;
+}
+
+.guide {
+  display: grid;
+  gap: 8px;
+
+  p {
+    min-height: 40px;
+    margin: 0;
+  }
+}
+
+.pad {
+  width: 100%;
+  height: 160px;
+  border-radius: 16px;
+  background: var(--paper-color);
+  touch-action: none;
+
+  polyline {
+    fill: none;
+    stroke: var(--omr-color-primary-container);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 4;
+  }
+}

@@ -77,6 +77,8 @@ public にする予定。詳細は PLAN の「公開のための規則」。
 - ライブラリの ThemeProvider は使わない
   - 色が遅れて付き、既定の緑が一瞬見える
   - 配色は src/ui/theme/colors.css (自動生成)
+- 設定を足すときは state/settingsSchema.ts に
+  既定値と検査の両方を書く
 - アイコンを足すときは src/ui/Icon/icons.ts へ
 - 開発用の画面: ?tune (書き味), ?gallery, ?debug
 - LAN の HTTP では筆の入力 API が欠ける

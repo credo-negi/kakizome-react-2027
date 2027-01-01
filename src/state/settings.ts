@@ -1,39 +1,64 @@
 import { create } from 'zustand'
-import type { BrushParams, InkParams } from '../engine/types'
-import type { Underlay } from '../paper/underlay'
+import type { BrushParams } from '../engine/types'
+import { DEFAULT_SETTINGS, parseSettings, type Settings } from './settingsSchema'
 
-export type ColorSchemeSetting = 'system' | 'light' | 'dark'
+export type { BrushKind, Calibration, ColorSchemeSetting, Settings } from './settingsSchema'
 
-type Settings = {
-  brush: BrushParams
-  /** 墨の残量は書くたびに変わるので、state/artwork.ts にある */
-  ink: Omit<InkParams, 'load'>
-  /** 墨を自分で付ける。切のときは、1 画ごとに少しずつ戻る */
-  manualInk: boolean
-  /** 指で書くとき、筆先を指の少し上に出す */
-  fingerOffset: boolean
-  /** ペンを使っていても、指で書けるようにする */
-  fingerWithPen: boolean
-  colorScheme: ColorSchemeSetting
-  underlay: Underlay
-}
+const STORAGE_KEY = 'kakizome:settings'
+/** 項目の意味を変えたら上げる。項目を足すだけなら、欠けた分が既定値になるので上げなくてよい */
+const VERSION = 1
+const SAVE_DELAY_MS = 300
 
 type SettingsStore = Settings & {
   update: (changes: Partial<Settings>) => void
+  reset: () => void
 }
 
-const defaults: Settings = {
-  brush: { size: 22, angle: (207 * Math.PI) / 180 },
-  ink: { density: 1, dryness: 0.35, bleed: 0.2 },
-  manualInk: false,
-  fingerOffset: false,
-  fingerWithPen: false,
-  colorScheme: 'system',
-  underlay: { kind: 'none', columns: 2, rows: 3, rules: 5 },
+/** 保存を禁じている環境では localStorage に触れるだけで例外になる */
+function load(): Settings {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')
+    const { version, settings } = (saved ?? {}) as { version?: unknown; settings?: unknown }
+    return version === VERSION ? parseSettings(settings) : DEFAULT_SETTINGS
+  } catch {
+    return DEFAULT_SETTINGS
+  }
+}
+
+function save(settings: Settings): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, settings: parseSettings(settings) }))
+  } catch {
+    // 保存できなくても、今回の間は設定どおりに使える
+  }
 }
 
 /** 利用者が選んだ設定だけを置く。書いている間に変わる値は入れない */
 export const useSettings = create<SettingsStore>((set) => ({
-  ...defaults,
+  ...load(),
   update: (changes) => set(changes),
+  reset: () => set(DEFAULT_SETTINGS),
 }))
+
+/** 変更を保存し続ける。スライダーを動かしている間は、まとめて 1 回にする */
+export function startSavingSettings(): void {
+  let timer = 0
+  const flush = () => {
+    if (!timer) return
+    clearTimeout(timer)
+    timer = 0
+    save(useSettings.getState())
+  }
+  useSettings.subscribe(() => {
+    clearTimeout(timer)
+    timer = window.setTimeout(flush, SAVE_DELAY_MS)
+  })
+  // スマホでは、閉じる直前に beforeunload が届かないことがある
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush())
+  window.addEventListener('pagehide', flush)
+}
+
+/** 今選んでいる筆 */
+export function currentBrush({ brushKind, brushSizes, brushAngle }: Settings): BrushParams {
+  return { size: brushSizes[brushKind], angle: brushAngle }
+}

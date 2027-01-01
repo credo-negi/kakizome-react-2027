@@ -1,12 +1,16 @@
 import type { Sample } from '../engine/types'
 import type { Point } from '../paper/viewport'
 import { getPointerSamples, getPredictedPoints } from '../platform'
-import { PressureDetector, tiltOf } from './pressure'
+import { PressureDetector, tiltOf, type PressureRange } from './pressure'
 import type { RawPoint, StrokeRecorder } from './StrokeRecorder'
 
 export type StrokeInputHandlers = {
   /** 書き始める。今は書けないときは null を返す */
-  onStart: (hasPressure: boolean) => StrokeRecorder | null
+  onStart: (pointerType: string, hasPressure: boolean) => StrokeRecorder | null
+  /** 調整ガイドの結果。まだ調べていなければ null で、届いた値から判定する */
+  calibrationOf: (pointerType: string) => PressureRange | 'none' | null
+  /** ペンの傾きを使うか */
+  usesTilt: () => boolean
   onSamples: (samples: readonly Sample[], predicted: readonly Sample[]) => void
   onFinish: (recorder: StrokeRecorder) => void
   onCancel: () => void
@@ -105,7 +109,9 @@ export class StrokeInput {
     }
     if (this.#active || event.button !== 0) return
     if (event.pointerType === 'touch' && this.isFingerForMoving) return
-    const recorder = this.#handlers.onStart(this.#detector.hasPressure(event.pointerType))
+    const calibration = this.#handlers.calibrationOf(event.pointerType)
+    const hasPressure = calibration ? calibration !== 'none' : this.#detector.hasPressure(event.pointerType)
+    const recorder = this.#handlers.onStart(event.pointerType, hasPressure)
     if (!recorder) return
     try {
       // 紙の外へ出ても、離すまで追い続ける
@@ -164,7 +170,7 @@ export class StrokeInput {
       y: event.clientY - origin.top - offset,
       t: event.timeStamp,
       pressure: event.pressure,
-      tilt: tiltOf(event),
+      tilt: this.#handlers.usesTilt() ? tiltOf(event) : null,
     }
   }
 }

@@ -1,11 +1,14 @@
+import type { RefObject } from 'react'
 import { useSettings } from '../../state/settings'
 import { Slider } from '../../ui'
+import type { PaperStage } from '../stage/PaperStage'
+import { BrushSample } from './BrushSample'
 import styles from './panels.module.scss'
 import { SwitchRow } from './SwitchRow'
 
 const percent = (value: number) => `${value}%`
 
-export function InkPanel() {
+export function InkPanel({ stageRef }: { stageRef: RefObject<PaperStage | null> }) {
   const { ink, manualInk, update } = useSettings()
   const slider = (key: 'density' | 'dryness' | 'bleed', label: string, min: number, format: (value: number) => string) => (
     <Slider
@@ -20,6 +23,7 @@ export function InkPanel() {
   )
   return (
     <div className={styles.stack}>
+      <BrushSample stageRef={stageRef} />
       {slider('density', '墨の濃さ', 15, (value) => `${value < 45 ? '淡墨' : value < 80 ? '中墨' : '濃墨'} ${value}%`)}
       {slider('dryness', 'かすれ', 0, (value) => (value === 0 ? 'なし' : percent(value)))}
       {slider('bleed', 'にじみ', 0, (value) => (value === 0 ? 'なし' : percent(value)))}

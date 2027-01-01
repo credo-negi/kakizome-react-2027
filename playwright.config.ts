@@ -15,6 +15,7 @@ const webkit = devices['iPhone 15']
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  timeout: 15_000,
   forbidOnly: !!process.env.CI,
   projects: [
     { name: 'chromium-https', use: { ...chromium, ...https } },

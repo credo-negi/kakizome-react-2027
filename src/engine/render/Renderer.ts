@@ -81,6 +81,10 @@ export class Renderer {
     this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawInk]
   }
 
+  get #inkTools() {
+    return { painter: this.#painter, commit: this.#programs.commit, bleed: this.#bleed }
+  }
+
   setSurface(surface: PaperSurface): void {
     const previous = this.#surface?.size
     this.#surface = surface
@@ -89,11 +93,7 @@ export class Renderer {
       return
     }
     this.#ink?.dispose()
-    this.#ink = new InkLayer(this.#gl, surface.size, surface, {
-      painter: this.#painter,
-      commit: this.#programs.commit,
-      bleed: this.#bleed,
-    })
+    this.#ink = new InkLayer(this.#gl, surface.size, surface, this.#inkTools)
   }
 
   setGuides(guides: readonly GuideLine[]): void {
@@ -135,6 +135,33 @@ export class Renderer {
     for (const stage of this.#stages) stage(frame)
     if (overview) this.#drawOverview(viewport, overview)
     gl.disable(gl.BLEND)
+  }
+
+  /** 紙の一部に strokes を書いた見本。画面と同じ計算で描く。size は mm、width は画素 */
+  renderSample(strokes: readonly Stroke[], size: Size, width: number): ImageData | null {
+    const gl = this.#gl
+    const surface = this.#surface
+    if (!surface || gl.isContextLost()) return null
+    const height = Math.round((width * size.height) / size.width)
+    const target = createTarget(gl, width, height, 'RGBA8')
+    if (!target) return null
+    const layer = new InkLayer(gl, size, surface, this.#inkTools)
+    layer.sync(strokes)
+    const scale = width / size.width
+    const frame = { view: { scale, x: 0, y: 0 }, viewport: { width, height, pixelRatio: 1 } }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer)
+    gl.viewport(0, 0, width, height)
+    this.#shadePaper(surface, frame, [0, 0, size.width, size.height], 1 / scale)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    this.#paintInk(frame, layer)
+    gl.disable(gl.BLEND)
+    const pixels = new Uint8ClampedArray(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    layer.dispose()
+    target.dispose()
+    return new ImageData(flipRows(pixels, width * 4), width, height)
   }
 
   /** 質感の見本。pixels 四方を、1mm あたり scale 画素で描く */
@@ -269,13 +296,14 @@ export class Renderer {
     }
   }
 
-  readonly #drawInk = (frame: Frame): void => this.#paintInk(frame, this.#live !== null && this.#preview !== null)
+  readonly #drawInk = (frame: Frame): void => {
+    if (this.#ink) this.#paintInk(frame, this.#ink, this.#live, this.#live !== null && this.#preview !== null)
+  }
 
-  #paintInk(frame: Frame, hasPreview: boolean): void {
-    if (!this.#ink) return
+  #paintInk(frame: Frame, layer: InkLayer, live: LiveStroke | null = null, hasPreview = false): void {
     const gl = this.#gl
     const program = this.#programs.ink
-    const { ink, stroke, size } = this.#ink
+    const { ink, stroke, size } = layer
     program.use()
     for (const [unit, name, texture] of [
       [0, 'u_ink', ink.texture],
@@ -290,9 +318,9 @@ export class Renderer {
     gl.uniform1i(program.uniform('u_taps'), Math.min(4, Math.max(1, Math.ceil(texelsPerPixel / 2))))
     gl.uniform3f(program.uniform('u_color'), ...INK_COLOR)
     gl.uniform3f(program.uniform('u_paleColor'), ...PALE_INK_COLOR)
-    gl.uniform1f(program.uniform('u_density'), this.#live?.ink.density ?? 0)
+    gl.uniform1f(program.uniform('u_density'), live?.ink.density ?? 0)
     gl.uniform2f(program.uniform('u_pixels'), hasPreview ? gl.drawingBufferWidth : 0, gl.drawingBufferHeight)
-    this.#drawRect(program, frame, this.#paperRect())
+    this.#drawRect(program, frame, [0, 0, size.width, size.height])
     gl.activeTexture(gl.TEXTURE0)
   }
 
@@ -307,11 +335,20 @@ export class Renderer {
     }
     fill([x - 1, y - 1, width + 2, height + 2], [0, 0, 0, 0.35])
     fill(rect, [0.98, 0.97, 0.94, 1])
-    this.#paintInk({ view: { scale, x, y }, viewport }, false)
+    if (this.#ink) this.#paintInk({ view: { scale, x, y }, viewport }, this.#ink, this.#live)
     const [left, top] = [x + visible[0] * scale, y + visible[1] * scale]
     const [w, h] = [visible[2] * scale, visible[3] * scale]
     for (const edge of [[left, top, w, 2], [left, top + h - 2, w, 2], [left, top, 2, h], [left + w - 2, top, 2, h]] as const) {
       fill(edge, [0.62, 0.21, 0.23, 1])
     }
   }
+}
+
+/** WebGL は下の行から読み出すので、上下を戻す */
+function flipRows(pixels: Uint8ClampedArray<ArrayBuffer>, stride: number): Uint8ClampedArray<ArrayBuffer> {
+  const flipped = new Uint8ClampedArray(pixels.length)
+  for (let from = 0, to = pixels.length - stride; to >= 0; from += stride, to -= stride) {
+    flipped.set(pixels.subarray(from, from + stride), to)
+  }
+  return flipped
 }

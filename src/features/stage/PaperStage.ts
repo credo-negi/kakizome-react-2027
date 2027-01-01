@@ -1,11 +1,12 @@
 import { BrushTip } from '../../engine/brush/BrushTip'
 import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
 import { Renderer, type Overview, type Viewport } from '../../engine/render/Renderer'
-import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Stroke, View } from '../../engine/types'
+import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Size, Stroke, View } from '../../engine/types'
 import { FLICK, type FlickParams } from '../../input/flick'
 import { createSeed } from '../../platform'
 import { StrokeInput } from '../../input/strokeInput'
-import { StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
+import type { PressureRange } from '../../input/pressure'
+import { SENSITIVITY, StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
 import { attachViewGestures } from '../../input/viewGestures'
 import {
   clampView, fitView, interpolateView, panView, pinchView, toPaper, zoomView, type Area, type Pinch, type Point,
@@ -20,6 +21,17 @@ const OVERVIEW_SIZE = { width: 72, height: 96 }
 const FINGER_OFFSET = 44
 const EMPTY_AREA: Area = { left: 0, top: 0, width: 1, height: 1 }
 
+/** 書き始めるときに読む、道具の設定 */
+export type StageTools = {
+  brush: BrushParams
+  ink: InkParams
+  gamma: number
+  calibrationOf: (pointerType: string) => PressureRange | 'none' | null
+  useTilt: boolean
+  fingerOffset: boolean
+  fingerWithPen: boolean
+}
+
 export type PaperStageOptions = {
   /** 全体表示かどうかが変わったとき */
   onFitChange: (isFit: boolean) => void
@@ -27,7 +39,7 @@ export type PaperStageOptions = {
   onWritingChange: (isWriting: boolean) => void
   /** 1 画を書き終えた。samples は書いた軌跡 */
   onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'seed' | 'samples'>) => void
-  tools: () => { brush: BrushParams; ink: InkParams; fingerOffset: boolean; fingerWithPen: boolean }
+  tools: () => StageTools
 }
 
 type LiveStroke = Pick<Stroke, 'brush' | 'ink' | 'seed'> & {
@@ -95,7 +107,9 @@ export class PaperStage {
     canvas.addEventListener('webglcontextrestored', () => this.#restore(), abort)
     // 2 本目の指が触れたとき、線を譲るかどうかを先に決められるよう、筆の入力を先に登録する
     this.#input = new StrokeInput(element, {
-      onStart: (hasPressure) => this.#startStroke(hasPressure),
+      onStart: (pointerType, hasPressure) => this.#startStroke(pointerType, hasPressure),
+      calibrationOf: (pointerType) => options.tools().calibrationOf(pointerType),
+      usesTilt: () => options.tools().useTilt,
       onSamples: (samples, predicted) => this.#extendStroke(samples, predicted),
       onFinish: () => this.#finishStroke(),
       onCancel: () => this.#endLive(),
@@ -181,6 +195,12 @@ export class PaperStage {
     this.#move(zoomView(this.#view, factor, pivot ?? center, this.#surface.size, this.#area))
   }
 
+  /** 試し書きの見本。size は写す範囲(mm)、width は出来上がりの幅(画素) */
+  renderSample(strokes: readonly Stroke[], size: Size, width: number): ImageData | null {
+    // 書いている間は、本体の描画を優先する
+    return this.#live ? null : this.#renderer.renderSample(strokes, size, width)
+  }
+
   renderSwatch(surface: Omit<PaperSurface, 'size'>, pixels: number, scale: number): ImageData | null {
     return this.#renderer.renderSwatch(surface, pixels, scale)
   }
@@ -201,16 +221,18 @@ export class PaperStage {
     this.#requestFrame()
   }
 
-  #startStroke(hasPressure: boolean): StrokeRecorder | null {
+  #startStroke(pointerType: string, hasPressure: boolean): StrokeRecorder | null {
     if (!this.#surface || this.#pinch) return null
     // 動いている途中で書き始めたら、その場で止める
     this.#settle = null
     this.#cancelStalePinch()
-    const { brush, ink } = this.#options.tools()
+    const { brush, ink, gamma, calibrationOf } = this.#options.tools()
+    const range = calibrationOf(pointerType)
     const recorder = new StrokeRecorder({
       brush,
       hasPressure,
       toPaper: (point) => toPaper(this.#view, point),
+      sensitivity: { ...SENSITIVITY, ...(range !== 'none' && range), gamma },
       synthesis: this.synthesis,
       flick: this.flick,
       model: this.#model,

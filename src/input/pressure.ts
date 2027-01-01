@@ -1,3 +1,8 @@
+export const FULL_CIRCLE = Math.PI * 2
+
+/** 使う筆圧の範囲。low 以下を 0、high 以上を 1 とみなす */
+export type PressureRange = { low: number; high: number }
+
 /**
  * 端末が本当に筆圧を測っているかを、届いた値から判定する。
  *

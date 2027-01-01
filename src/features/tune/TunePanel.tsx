@@ -3,12 +3,14 @@ import { dabsOf } from '../../engine/brush/BrushTip'
 import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
 import { EI, HANDS, type Hand } from '../../engine/fixtures/hands'
 import { FLICK, type FlickParams } from '../../input/flick'
+import { handStroke } from '../../input/handStroke'
 import { SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
+import { createId, createSeed } from '../../platform'
 import { useArtwork } from '../../state/artwork'
+import { currentBrush, useSettings } from '../../state/settings'
 import { Button, Slider, Switch } from '../../ui'
 import type { PaperStage, StageFrame } from '../stage/PaperStage'
 import styles from './TunePanel.module.scss'
-import { writeHands } from './writeHands'
 
 type Range<K> = { key: K; label: string; min: number; max: number; step: number }
 
@@ -77,8 +79,14 @@ export default function TunePanel({ stageRef }: { stageRef: RefObject<PaperStage
 
   function writeAll(hasPressure: boolean) {
     useArtwork.getState().clear()
-    const place = (hands: readonly Hand[], left: number, top: number, size: number) =>
-      writeHands(hands, { hasPressure, left, top, size, synthesis, flick, model })
+    const place = (hands: readonly Hand[], left: number, top: number, size: number) => {
+      for (const hand of hands) {
+        const settings = useSettings.getState()
+        const { load, add } = useArtwork.getState()
+        const options = { brush: currentBrush(settings), ink: { ...settings.ink, load }, seed: createSeed() }
+        add({ ...handStroke(hand, { left, top, size }, { ...options, hasPressure, synthesis, flick, model }), id: createId() })
+      }
+    }
     place(EI, 46, 8, 150)
     Object.values(HANDS).forEach((hand, i) => place([hand], 6 + (i % 4) * 58, 172 + Math.floor(i / 4) * 76, 56))
   }
