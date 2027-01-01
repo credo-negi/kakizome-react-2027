@@ -1,0 +1,69 @@
+.region {
+  width: 100%;
+  max-width: 600px;
+}
+
+// 色と角はライブラリの Snackbar と同じ。高さは M3 の 1 行の 48px
+.bar {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding-left: 16px;
+  border-radius: var(--omr-shape-extra-small);
+  background: var(--omr-color-inverse-surface);
+  box-shadow: var(--omr-elevation-level3);
+  color: var(--omr-color-inverse-on-surface);
+  animation: appear 200ms ease-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.action,
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--omr-shape-extra-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+
+  &:focus-visible {
+    outline: 3px solid var(--omr-color-inverse-primary);
+    outline-offset: -3px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: color-mix(in srgb, currentcolor 8%, transparent);
+    }
+  }
+}
+
+.action {
+  color: var(--omr-color-inverse-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

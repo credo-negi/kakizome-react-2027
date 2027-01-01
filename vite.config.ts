@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import { qrcode } from 'vite-plugin-qrcode'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { offline } from './pwa/plugin.ts'
 
 /** VPN の宛先を除く。スマホから届かない QR コードを読み取ってしまうのを防ぐ */
 function isReachableFromLan(url: string): boolean {
@@ -41,7 +42,7 @@ export default defineConfig(({ mode }) => {
     // 公開先のどのパスに置いても動くようにする
     base: './',
     build: { license: { fileName: LICENSES } },
-    plugins: [react(), vendorNotices(), mode === 'lan' && basicSsl(), isLan && qrcode({ filter: isReachableFromLan })],
+    plugins: [react(), vendorNotices(), offline(), mode === 'lan' && basicSsl(), isLan && qrcode({ filter: isReachableFromLan })],
     // 開発サーバーを動かしたまま e2e を走らせられるよう、キャッシュと起動ロックを分ける
     cacheDir: process.env.KAKIZOME_CACHE_DIR ?? 'node_modules/.vite',
     server: { host: isLan },

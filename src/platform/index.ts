@@ -1,5 +1,6 @@
 export { capabilities } from './capabilities'
 export type { Capabilities } from './capabilities'
 export { createId, createSeed } from './id'
+export { isInstalled, startOffline, watchInstall } from './offline'
 export { getPointerSamples, getPredictedPoints } from './pointer'
 export { copyImage, requestPersistence, shareImage } from './share'

@@ -9,6 +9,7 @@ import { Stage } from '../stage/Stage'
 import { PANELS, type PanelId } from './panelInfo'
 import { PanelContent } from './panels'
 import styles from './Shell.module.scss'
+import { UpdateNotice } from './UpdateNotice'
 import { useMediaQuery } from './useMediaQuery'
 
 const TOOLS: PanelId[] = ['brush', 'ink', 'paper']
@@ -112,6 +113,10 @@ export function Shell({ Overlay }: ShellProps) {
             <Icon name="share" />
           </FAB>
         </div>}
+      </div>
+
+      <div className={styles.notice}>
+        <UpdateNotice />
       </div>
 
       {isSide ? (

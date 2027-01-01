@@ -21,6 +21,8 @@ export async function loadIcons(): Promise<void> {
   const names = [...new Set([...ICON_NAMES, ...LIBRARY_ICON_NAMES])].sort().join(',')
   const link = document.createElement('link')
   link.rel = 'stylesheet'
+  // 中身の読めない応答として保存すると、オフライン用の領域を大きく使う
+  link.crossOrigin = 'anonymous'
   link.href = `https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:FILL@0..1&icon_names=${names}&display=block`
   const loaded = new Promise((resolve, reject) => {
     link.onload = resolve

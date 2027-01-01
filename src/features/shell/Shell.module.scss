@@ -53,6 +53,30 @@
   }
 }
 
+// ツールバーと共有ボタンを避けて置く
+.notice {
+  position: absolute;
+  right: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  left: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+
+  @include side-layout {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: calc(104px + env(safe-area-inset-left));
+  }
+
+  > * {
+    pointer-events: auto;
+  }
+
+  [data-writing] > & > * {
+    pointer-events: none;
+  }
+}
+
 .fab {
   flex: none;
 }

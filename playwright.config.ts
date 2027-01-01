@@ -3,6 +3,7 @@ import { lanAddress } from './e2e/lanAddress.ts'
 
 const HTTPS_PORT = 5183
 const HTTP_PORT = 5184
+const OFFLINE = '**/offline.spec.ts'
 const address = lanAddress()
 if (!address) console.warn('LAN に接続していないため、HTTP の確認を省きます')
 
@@ -30,15 +31,21 @@ export default defineConfig({
   timeout: 15_000,
   forbidOnly: !!process.env.CI,
   projects: [
-    { name: 'chromium-https', use: { ...chromium, ...https } },
-    { name: 'webkit-https', use: { ...webkit, ...https } },
-    ...(address
-      ? [
-          { name: 'chromium-http', use: { ...chromium, ...http } },
-          { name: 'webkit-http', use: { ...webkit, ...http } },
-        ]
-      : []),
-    ...others,
+    // 本番用のファイルを自分でビルドして試す
+    { name: 'offline-build', testMatch: '**/offline.setup.ts' },
+    { name: 'chromium-offline', testMatch: OFFLINE, dependencies: ['offline-build'], use: chromium },
+    { name: 'webkit-offline', testMatch: OFFLINE, dependencies: ['offline-build'], use: webkit },
+    ...[
+      { name: 'chromium-https', use: { ...chromium, ...https } },
+      { name: 'webkit-https', use: { ...webkit, ...https } },
+      ...(address
+        ? [
+            { name: 'chromium-http', use: { ...chromium, ...http } },
+            { name: 'webkit-http', use: { ...webkit, ...http } },
+          ]
+        : []),
+      ...others,
+    ].map((project) => ({ ...project, testIgnore: OFFLINE })),
   ],
   webServer: [
     {

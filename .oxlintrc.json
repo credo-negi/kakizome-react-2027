@@ -15,7 +15,8 @@
       { "property": "randomUUID", "message": "src/platform の createId を使う" },
       { "object": "navigator", "property": "share", "message": "src/platform を使う" },
       { "object": "navigator", "property": "canShare", "message": "src/platform を使う" },
-      { "object": "navigator", "property": "clipboard", "message": "src/platform を使う" }
+      { "object": "navigator", "property": "clipboard", "message": "src/platform を使う" },
+      { "object": "navigator", "property": "serviceWorker", "message": "src/platform を使う" }
     ]
   },
   "overrides": [

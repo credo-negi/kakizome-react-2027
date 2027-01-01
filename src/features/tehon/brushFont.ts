@@ -19,7 +19,7 @@ let sheet: Promise<void> | null = null
 /** 書体は字の範囲ごとに分かれていて、どのファイルに入っているかがここに書いてある */
 function loadSheet(): Promise<void> {
   sheet ??= new Promise<void>((resolve, reject) => {
-    const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: URL })
+    const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', crossOrigin: 'anonymous', href: URL })
     link.onload = () => resolve()
     link.onerror = () => {
       // 次に選んだとき、もう一度試せるようにする

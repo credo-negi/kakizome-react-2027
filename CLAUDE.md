@@ -29,6 +29,7 @@ npm run check      # 型 + lint + 単体テスト
 npm run build      # 本番ビルド
 npm run test:e2e   # Playwright
 npm run theme:generate  # 配色を作り直す
+npm run icons:generate  # アイコンを作り直す
 ```
 
 ## 構成と依存の向き
@@ -42,6 +43,7 @@ src/storage/  保存・書き出し・共有
 src/state/    設定ストア (zustand)
 src/ui/       UI 部品の窓口。自作と再公開
 src/features/ 画面。上記を組み合わせる
+pwa/          圏外で使うための Service Worker
 ```
 
 - engine は他の層を import しない

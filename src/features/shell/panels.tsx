@@ -1,4 +1,6 @@
 import { useState, type RefObject } from 'react'
+import { isInstalled } from '../../platform'
+import { useApp } from '../../state/app'
 import { useAutosave } from '../../state/autosave'
 import { useSettings, type ColorSchemeSetting } from '../../state/settings'
 import { Button, ChoiceGroup, Dialog, Icon } from '../../ui'
@@ -37,6 +39,7 @@ function MorePanel({ onPanelChange }: Pick<PanelContentProps, 'onPanelChange'>) 
   const isAutosaving = useAutosave((state) => state.isWorking)
   const colorScheme = useSettings((state) => state.colorScheme)
   const { update, reset } = useSettings.getState()
+  const { isOfflineReady, install } = useApp()
   const [isAsking, setIsAsking] = useState(false)
   return (
     <div className={styles.stack}>
@@ -58,6 +61,24 @@ function MorePanel({ onPanelChange }: Pick<PanelContentProps, 'onPanelChange'>) 
             : '今は残せません。閉じる前に、「共有」から画像で保存してください。'}
         </p>
       </section>
+      {isOfflineReady && (
+        <section>
+          <h3>圏外で使う</h3>
+          <p className={styles.note}>
+            つながっていなくても、このまま書けます。文字のお手本と落款の毛筆の書体は、つながっているときに一度使った字だけが出ます。
+          </p>
+          {!isInstalled() && (
+            <>
+              <p className={styles.note}>
+                ホーム画面に置くと、アプリのように開けます。
+                {!install && 'ブラウザの「共有」やメニューから「ホーム画面に追加」を選んでください。'}
+                今の書きかけは引き継がれないことがあるので、先に画像で保存してください。
+              </p>
+              {install && <Button variant="outlined" onClick={install}>ホーム画面に置く</Button>}
+            </>
+          )}
+        </section>
+      )}
       <ChoiceGroup
         label="画面の明るさ"
         options={SCHEMES}
