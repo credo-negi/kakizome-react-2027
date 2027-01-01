@@ -21,6 +21,17 @@ html {
 body {
   margin: 0;
   font-family: var(--omr-typescale-font-family-body-large);
+  /* iPad では、紙の上で素早く書くと、近くのボタンなどの文字が選ばれることがある */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Safari では、none のままだと入力できない */
+input,
+textarea,
+[contenteditable] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* ライブラリの部品も含めて、動きを止める。0 にすると終わりの通知が届かず、シートが閉じなくなる */

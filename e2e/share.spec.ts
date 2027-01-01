@@ -164,7 +164,7 @@ for (const [name, error] of [['共有の API が無い', null], ['共有を断�
     await page.getByRole('button', { name: '共有', exact: true }).click()
     await expect(page.getByText(/直接渡せません/)).toBeVisible()
     await expect(picture(page)).toBeVisible()
-    await expect(picture(page)).toHaveCSS('user-select', 'auto')
+    await expect(picture(page)).toHaveCSS('user-select', 'text')
     expect((await download(page)).name).toContain('.png')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)

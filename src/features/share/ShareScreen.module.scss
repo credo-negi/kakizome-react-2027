@@ -28,8 +28,8 @@
     max-height: 42dvh;
     box-shadow: var(--omr-elevation-level2);
     // 長押しでの保存・共有を妨げない
-    user-select: auto;
-    -webkit-user-select: auto;
+    user-select: text;
+    -webkit-user-select: text;
     -webkit-touch-callout: default;
   }
 

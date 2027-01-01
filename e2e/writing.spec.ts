@@ -206,3 +206,24 @@ test('書いている間に、React が描き直されない', async ({ page }) 
   expect(await page.evaluate(() => (window as unknown as { changes: string[] }).changes)).toEqual([])
   await send(page, 'pointerup', 'pen', 1, { x: 200, y: 300 })
 })
+
+test('素早く続けて書いても、ボタンなどの文字が選ばれない', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'その他', exact: true }).click()
+  await page.getByRole('heading', { name: '書きかけの字' }).dblclick()
+  expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe('')
+  // 入力欄では選べる
+  await page.getByRole('button', { name: '落款を押す' }).click()
+  const field = page.getByRole('textbox', { name: '印にする字' })
+  await field.fill('初春')
+  await field.selectText()
+  expect(await field.evaluate((input: HTMLInputElement) => input.selectionEnd! - input.selectionStart!)).toBe(2)
+
+  // 紙の上では、ブラウザのタッチの動作を始めさせず、入力欄からも抜ける
+  await field.focus()
+  const isPrevented = await page.getByTestId('stage').evaluate((stage) =>
+    ['touchstart', 'touchmove', 'touchend'].map((type) => !stage.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }))),
+  )
+  expect(isPrevented).toEqual([true, true, true])
+  await expect(field).not.toBeFocused()
+})

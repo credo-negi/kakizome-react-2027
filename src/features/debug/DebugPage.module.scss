@@ -2,6 +2,9 @@
   max-width: 640px;
   margin: 0 auto;
   padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+  // 診断の値をコピーできるようにする
+  -webkit-user-select: text;
+  user-select: text;
 
   h1 {
     margin: 0;

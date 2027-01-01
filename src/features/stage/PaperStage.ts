@@ -6,6 +6,7 @@ import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Seal
 import { FLICK, type FlickParams } from '../../input/flick'
 import { createSeed } from '../../platform'
 import { DragInput } from '../../input/dragInput'
+import { suppressNativeTouch } from '../../input/nativeTouch'
 import { StrokeInput } from '../../input/strokeInput'
 import type { PressureRange } from '../../input/pressure'
 import { SENSITIVITY, StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
@@ -184,6 +185,7 @@ export class PaperStage {
     })
     this.#cancelGestures = gestures.cancel
     this.#cleanups.push(
+      suppressNativeTouch(element),
       () => resize.disconnect(),
       () => abort.abort(),
       () => this.#input.dispose(),

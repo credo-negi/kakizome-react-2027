@@ -53,6 +53,12 @@ type Artwork = {
    どちらも無ければ設定の「筆の向き」を使う。
    (Playwright の WebKit では、合成イベントの `tiltX/Y` が 0 のまま、角度だけが正しく入った)
 
+### ブラウザの動作との取り合い
+
+iPad では、ペン先の震えなどで短い線が続くとダブルタップとみなされ、近くのボタンの文字が選ばれることがある。
+`touch-action` と紙の `user-select: none` だけでは止まらない。紙の上の `touchstart` などを
+`passive: false` で止め(`input/nativeTouch.ts`)、画面の文字も入力欄などを除いて選べなくする(`index.css`)。
+
 ### 筆圧があるかの判定
 
 指やマウスでも `pressure` は 0・0.5・1 などの固定値を返す。値の有無では判断できない。
