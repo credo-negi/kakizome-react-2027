@@ -22,6 +22,16 @@
       calc(16px + env(safe-area-inset-bottom)) calc(112px + env(safe-area-inset-left));
   }
 
+  // お手本の操作ボタンの分を空ける。ボタンの位置は TehonControls.module.scss
+  &[data-has-tehon] {
+    padding-top: calc(72px + env(safe-area-inset-top));
+
+    @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+      padding-top: calc(16px + env(safe-area-inset-top));
+      padding-right: calc(80px + env(safe-area-inset-right));
+    }
+  }
+
   &:focus-visible {
     outline: var(--omr-state-focus-ring-width) solid var(--omr-color-secondary);
     outline-offset: calc(-1 * var(--omr-state-focus-ring-width));

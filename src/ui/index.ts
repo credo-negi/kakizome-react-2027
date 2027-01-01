@@ -1,5 +1,5 @@
 // UI 部品の窓口。採否は docs/ui-components.md に記録する
-export { BottomSheet, Button, Dialog, FAB, IconButton, SideSheet, Snackbar, Switch } from 'often-material-react'
+export { BottomSheet, Button, Dialog, FAB, IconButton, SideSheet, Snackbar, Switch, TextField } from 'often-material-react'
 export { AngleDial } from './AngleDial'
 export { CardChoice } from './CardChoice'
 export { ChoiceGroup } from './ChoiceGroup'

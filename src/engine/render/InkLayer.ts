@@ -48,6 +48,8 @@ export class InkLayer {
     size: Size,
     paper: InkPaper,
     tools: { painter: DabPainter; commit: Program; bleed: Bleed },
+    /** 細かさより軽さを優先するとき(お手本・縮小した見本)の、画素数の上限 */
+    maxPixels = Infinity,
   ) {
     this.#gl = gl
     this.size = size
@@ -55,7 +57,7 @@ export class InkLayer {
     this.#painter = tools.painter
     this.#commit = tools.commit
     this.#bleed = tools.bleed
-    const targets = allocate(gl, size)
+    const targets = allocate(gl, size, maxPixels)
     this.ink = targets.ink
     this.stroke = targets.stroke
     this.#scale = targets.scale
@@ -234,8 +236,11 @@ function grow({ left, top, right, bottom }: Bounds, margin: number): Bounds {
 }
 
 /** メモリが足りない端末では、粗くして確保し直す */
-function allocate(gl: WebGL2RenderingContext, size: Size): { ink: Target; stroke: Target; scale: number } {
-  let scale = pxPerMm(size, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+function allocate(gl: WebGL2RenderingContext, size: Size, maxPixels: number): { ink: Target; stroke: Target; scale: number } {
+  let scale = Math.min(
+    pxPerMm(size, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number),
+    Math.sqrt(maxPixels / (size.width * size.height)),
+  )
   for (let attempt = 0; attempt < 5; attempt++, scale *= 0.7) {
     const { width, height } = textureSize(size, scale)
     const ink = createTarget(gl, width, height, 'R8')

@@ -4,9 +4,10 @@ import { Bleed } from './Bleed'
 import { DabPainter } from './DabPainter'
 import { createProgram, createTarget, WebGLUnavailableError, type Program, type Target } from './gl'
 import { InkLayer } from './InkLayer'
+import { uploadPicture, type Picture, type TehonContent, type TehonPlace } from './tehon'
 import { PAPER_TEXTURES } from './paperTextures'
 import {
-  COMMIT_FRAGMENT, COPY_FRAGMENT, FLAT_FRAGMENT, INK_FRAGMENT, PAPER_FRAGMENT, RECT_VERTEX, SHADOW_FRAGMENT,
+  COMMIT_FRAGMENT, COPY_FRAGMENT, FLAT_FRAGMENT, INK_FRAGMENT, PAPER_FRAGMENT, PICTURE_FRAGMENT, RECT_VERTEX, SHADOW_FRAGMENT,
 } from './shaders'
 
 /** 表示領域。width と height は CSS ピクセル */
@@ -15,12 +16,21 @@ export type Viewport = Size & { pixelRatio: number }
 const INK_COLOR = [0.078, 0.067, 0.059] as const
 /** 淡墨の色。わずかに青みがある */
 const PALE_INK_COLOR = [0.125, 0.135, 0.16] as const
+/** お手本の色。先生が朱墨で書く手本にならう。テーマの色とは連動させない */
+const TEHON_COLOR = [0.84, 0.25, 0.16] as const
+/** お手本は薄く見せるだけなので、粗くしてメモリを節約する */
+const TEHON_PIXELS = 3_000_000
+/** 筆順の再生で書いていく線の、見える濃さ */
+const PLAYBACK_OPACITY = 0.85
 /** 下敷きの線が紙を透けて見える色。乗算済みアルファ */
 const GUIDE_COLOR = [0.62, 0.21, 0.23].map((c) => c * 0.4).concat(0.4) as [number, number, number, number]
 const GUIDE_WIDTH_PX = 1.25
 /** 保存する画像での、下敷きの線の太さ(mm) */
 const GUIDE_WIDTH_MM = 0.4
 const SHADOW_PX = 14
+
+/** #paintInk の、ふつうの墨と違う塗り方 */
+type InkLook = { live?: Pick<LiveStroke, 'ink'> | null; hasPreview?: boolean; color?: readonly [number, number, number]; opacity?: number }
 
 type Rect = readonly [x: number, y: number, width: number, height: number]
 type Frame = { view: View; viewport: Viewport }
@@ -54,18 +64,20 @@ export type ImageOptions = {
 /** 紙・下敷き・墨を重ねて画面に描く */
 export class Renderer {
   readonly #gl: WebGL2RenderingContext
-  readonly #programs: Record<'shadow' | 'paper' | 'copy' | 'flat' | 'commit' | 'ink', Program>
-  /**
-   * 下から順に描く。お手本は墨の前、落款は墨の後に差し込む(PLAN の拡張 A・B)。
-   */
+  readonly #programs: Record<'shadow' | 'paper' | 'copy' | 'flat' | 'commit' | 'ink' | 'picture', Program>
   readonly #painter: DabPainter
   readonly #bleed: Bleed
+  /** 下から順に描く。落款は墨の後に差し込む(PLAN の拡張 B) */
   readonly #stages: ((frame: Frame) => void)[]
 
   #surface: PaperSurface | null = null
   #guides: readonly GuideLine[] = []
   #ink: InkLayer | null = null
   #live: LiveStroke | null = null
+  #tehon: { layer: InkLayer | null; picture: Picture | null } | null = null
+  #tehonPlace: TehonPlace = { x: 0, y: 0, scale: 1, opacity: 1 }
+  /** 筆順の再生で書いている線 */
+  #playback: { layer: InkLayer; live: Pick<LiveStroke, 'ink'> | null } | null = null
   /** 書いている先端の仮の表示。画面と同じ大きさ */
   #preview: Target | null = null
   #paperCache: Target | null = null
@@ -83,10 +95,11 @@ export class Renderer {
       flat: createProgram(gl, RECT_VERTEX, FLAT_FRAGMENT),
       commit: createProgram(gl, RECT_VERTEX, COMMIT_FRAGMENT),
       ink: createProgram(gl, RECT_VERTEX, INK_FRAGMENT),
+      picture: createProgram(gl, RECT_VERTEX, PICTURE_FRAGMENT),
     }
     this.#painter = new DabPainter(gl)
     this.#bleed = new Bleed(gl)
-    this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawInk]
+    this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawTehon, this.#drawInk]
   }
 
   get #inkTools() {
@@ -111,6 +124,45 @@ export class Renderer {
   /** 墨を、渡されたストロークの列と同じ状態にする */
   setStrokes(strokes: readonly Stroke[]): void {
     this.#ink?.sync(strokes)
+  }
+
+  /** お手本を替える。画面だけに出し、保存する画像には入れない */
+  setTehon(content: TehonContent | null): void {
+    this.stopPlayback()
+    this.#tehon?.layer?.dispose()
+    this.#tehon?.picture?.dispose()
+    this.#tehon = null
+    if (!content || this.#gl.isContextLost()) return
+    if (content.kind === 'picture') {
+      const picture = uploadPicture(this.#gl, content)
+      this.#tehon = picture && { layer: null, picture }
+      return
+    }
+    const layer = new InkLayer(this.#gl, content.size, content.paper, this.#inkTools, TEHON_PIXELS)
+    layer.sync(content.strokes)
+    this.#tehon = { layer, picture: null }
+  }
+
+  setTehonPlace(place: TehonPlace): void {
+    this.#tehonPlace = place
+  }
+
+  /** 筆順の再生で、count 画目までを書き終えた状態にする */
+  showPlayback(content: TehonContent & { kind: 'strokes' }, count: number): void {
+    this.#playback ??= { layer: new InkLayer(this.#gl, content.size, content.paper, this.#inkTools, TEHON_PIXELS), live: null }
+    this.#playback.live = null
+    this.#playback.layer.sync(content.strokes.slice(0, count))
+  }
+
+  paintPlayback(dabs: readonly Dab[], stroke: Stroke): void {
+    if (!this.#playback) return
+    this.#playback.live = stroke
+    this.#playback.layer.paintLive(dabs, stroke)
+  }
+
+  stopPlayback(): void {
+    this.#playback?.layer.dispose()
+    this.#playback = null
   }
 
   /** 筆の性質を変えて、書いた線をすべて描き直す。書き味の調整に使う */
@@ -146,14 +198,19 @@ export class Renderer {
   }
 
   /** 紙の一部に strokes を書いた見本。画面と同じ計算で描く。size は mm、width は画素 */
-  renderSample(strokes: readonly Stroke[], size: Size, width: number): ImageData | null {
+  renderSample(
+    strokes: readonly Stroke[],
+    size: Size,
+    width: number,
+    surface: Omit<PaperSurface, 'size'> | null = this.#surface,
+    maxPixels?: number,
+  ): ImageData | null {
     const gl = this.#gl
-    const surface = this.#surface
     if (!surface || gl.isContextLost()) return null
     const height = Math.round((width * size.height) / size.width)
     const target = createTarget(gl, width, height, 'RGBA8')
     if (!target) return null
-    const layer = new InkLayer(gl, size, surface, this.#inkTools)
+    const layer = new InkLayer(gl, size, surface, this.#inkTools, maxPixels)
     layer.sync(strokes)
     const scale = width / size.width
     const frame = { view: { scale, x: 0, y: 0 }, viewport: { width, height, pixelRatio: 1 } }
@@ -231,6 +288,7 @@ export class Renderer {
 
   /** 同じ canvas で作り直せるよう、コンテキスト自体は手放さない */
   dispose(): void {
+    this.setTehon(null)
     this.#ink?.dispose()
     this.#paperCache?.dispose()
     this.#preview?.dispose()
@@ -346,11 +404,49 @@ export class Renderer {
     }
   }
 
-  readonly #drawInk = (frame: Frame): void => {
-    if (this.#ink) this.#paintInk(frame, this.#ink, this.#live, this.#live !== null && this.#preview !== null)
+  readonly #drawTehon = ({ view, viewport }: Frame): void => {
+    if (!this.#tehon) return
+    const gl = this.#gl
+    const { x, y, scale, opacity } = this.#tehonPlace
+    // お手本の座標から画面への変換。お手本は紙と違う大きさでもよい
+    const frame: Frame = { view: { scale: view.scale * scale, x: view.x + x * view.scale, y: view.y + y * view.scale }, viewport }
+    const { width, height } = this.#surface!.size
+    const ratio = viewport.pixelRatio
+    const [left, right] = [view.x * ratio, (view.x + width * view.scale) * ratio].map(Math.round) as [number, number]
+    const [top, bottom] = [view.y * ratio, (view.y + height * view.scale) * ratio].map(Math.round) as [number, number]
+    // 紙からはみ出した分は見せない
+    gl.enable(gl.SCISSOR_TEST)
+    gl.scissor(left, gl.drawingBufferHeight - bottom, Math.max(0, right - left), Math.max(0, bottom - top))
+    const { layer, picture } = this.#tehon
+    if (layer) this.#paintInk(frame, layer, { color: TEHON_COLOR, opacity })
+    if (picture) this.#paintPicture(frame, picture, opacity)
+    if (this.#playback) {
+      const { layer: played, live } = this.#playback
+      this.#paintInk(frame, played, { live, color: TEHON_COLOR, opacity: PLAYBACK_OPACITY })
+    }
+    gl.disable(gl.SCISSOR_TEST)
   }
 
-  #paintInk(frame: Frame, layer: InkLayer, live: LiveStroke | null = null, hasPreview = false): void {
+  #paintPicture(frame: Frame, { texture, size, isMask }: Picture, opacity: number): void {
+    const gl = this.#gl
+    const program = this.#programs.picture
+    program.use()
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.uniform3f(program.uniform('u_color'), ...TEHON_COLOR)
+    gl.uniform1f(program.uniform('u_opacity'), opacity)
+    gl.uniform1i(program.uniform('u_isMask'), isMask ? 1 : 0)
+    // 写真は紙に掛け合わせ、写っている紙の白を消す
+    if (!isMask) gl.blendFuncSeparate(gl.DST_COLOR, gl.ZERO, gl.ZERO, gl.ONE)
+    this.#drawRect(program, frame, [0, 0, size.width, size.height])
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  }
+
+  readonly #drawInk = (frame: Frame): void => {
+    if (this.#ink) this.#paintInk(frame, this.#ink, { live: this.#live, hasPreview: this.#live !== null && this.#preview !== null })
+  }
+
+  #paintInk(frame: Frame, layer: InkLayer, { live = null, hasPreview = false, color, opacity = 1 }: InkLook = {}): void {
     const gl = this.#gl
     const program = this.#programs.ink
     const { ink, stroke, size } = layer
@@ -366,8 +462,9 @@ export class Renderer {
     }
     const texelsPerPixel = ink.width / (size.width * frame.view.scale * frame.viewport.pixelRatio)
     gl.uniform1i(program.uniform('u_taps'), Math.min(4, Math.max(1, Math.ceil(texelsPerPixel / 2))))
-    gl.uniform3f(program.uniform('u_color'), ...INK_COLOR)
-    gl.uniform3f(program.uniform('u_paleColor'), ...PALE_INK_COLOR)
+    gl.uniform3f(program.uniform('u_color'), ...(color ?? INK_COLOR))
+    gl.uniform3f(program.uniform('u_paleColor'), ...(color ?? PALE_INK_COLOR))
+    gl.uniform1f(program.uniform('u_opacity'), opacity)
     gl.uniform1f(program.uniform('u_density'), live?.ink.density ?? 0)
     gl.uniform2f(program.uniform('u_pixels'), hasPreview ? gl.drawingBufferWidth : 0, gl.drawingBufferHeight)
     this.#drawRect(program, frame, [0, 0, size.width, size.height])
@@ -385,7 +482,7 @@ export class Renderer {
     }
     fill([x - 1, y - 1, width + 2, height + 2], [0, 0, 0, 0.35])
     fill(rect, [0.98, 0.97, 0.94, 1])
-    if (this.#ink) this.#paintInk({ view: { scale, x, y }, viewport }, this.#ink, this.#live)
+    if (this.#ink) this.#paintInk({ view: { scale, x, y }, viewport }, this.#ink, { live: this.#live })
     const [left, top] = [x + visible[0] * scale, y + visible[1] * scale]
     const [w, h] = [visible[2] * scale, visible[3] * scale]
     for (const edge of [[left, top, w, 2], [left, top + h - 2, w, 2], [left, top, 2, h], [left + w - 2, top, 2, h]] as const) {

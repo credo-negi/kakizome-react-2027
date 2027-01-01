@@ -1,0 +1,40 @@
+.root {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  transition: opacity 150ms;
+
+  // 縦のツールバーの反対側に縦に並べる。Shell.tsx の SIDE_LAYOUT と揃える
+  @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+    top: auto;
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: auto;
+    flex-direction: column;
+  }
+
+  // 書いている間は、うっかり触れても反応しないようにする
+  [data-writing] & {
+    opacity: 0.3;
+    pointer-events: none;
+  }
+}
+
+.count {
+  margin: 0 8px;
+  color: var(--omr-color-on-surface);
+  font: 500 14px/20px var(--omr-typescale-font-family-label-large);
+  white-space: nowrap;
+
+  @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+    margin: 0;
+    font-size: 12px;
+
+    &:empty {
+      display: none;
+    }
+  }
+}

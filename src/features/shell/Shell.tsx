@@ -66,7 +66,8 @@ export function Shell({ Overlay }: ShellProps) {
   }
 
   function renderTool(id: PanelId) {
-    const active = isOpen && panel === id
+    // お手本は「その他」の中にある
+    const active = isOpen && (panel === id || (id === 'more' && panel === 'tehon'))
     return (
       <ToolbarButton
         key={id}
@@ -111,14 +112,14 @@ export function Shell({ Overlay }: ShellProps) {
         <SideSheet variant="standard" width={320} open={isOpen} onOpenChange={setIsOpen}>
           <SideSheet.Header>{PANELS[panel].title}</SideSheet.Header>
           <SideSheet.Main>
-            <PanelContent panel={panel} stageRef={stage} />
+            <PanelContent panel={panel} stageRef={stage} onPanelChange={setPanel} />
           </SideSheet.Main>
         </SideSheet>
       ) : (
         <BottomSheet open={isOpen} onOpenChange={setIsOpen} initialHeightRatio={0.5} showExpandButton showCloseButton>
           <BottomSheet.Title>{PANELS[panel].title}</BottomSheet.Title>
           <BottomSheet.Main>
-            <PanelContent panel={panel} stageRef={stage} />
+            <PanelContent panel={panel} stageRef={stage} onPanelChange={setPanel} />
           </BottomSheet.Main>
         </BottomSheet>
       )}

@@ -7,6 +7,7 @@ import { App } from './App'
 import { ErrorBoundary } from './ErrorBoundary'
 import { startAutosave } from './state/autosave'
 import { startSavingSettings, useSettings } from './state/settings'
+import { startTehon } from './state/tehon'
 import { applyColorScheme, loadIcons } from './ui'
 
 // 最初の描画より前に配色を決める
@@ -16,7 +17,8 @@ useSettings.subscribe(({ colorScheme }) => applyColorScheme(colorScheme))
 
 // 開発用の画面では、試し書きで書きかけを上書きしない
 const query = new URLSearchParams(location.search)
-if (!['debug', 'gallery', 'tune'].some((name) => query.has(name))) await startAutosave()
+const isForDevelopment = ['debug', 'gallery', 'tune'].some((name) => query.has(name))
+if (!isForDevelopment) await startAutosave()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -26,4 +28,5 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
+if (!isForDevelopment) void startTehon()
 void loadIcons()

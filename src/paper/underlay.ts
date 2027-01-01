@@ -13,7 +13,7 @@ export type Underlay = {
 
 export const MAX_COLUMNS = 3
 
-const marginOf = ({ width, height }: Size) => Math.min(width, height) * 0.05
+export const marginOf = ({ width, height }: Size) => Math.min(width, height) * 0.05
 
 /** マスが極端に細長くならない字数の範囲と、最も正方形に近い字数 */
 export function rowRange(size: Size, columns: number): { min: number; max: number; best: number } {
@@ -22,6 +22,13 @@ export function rowRange(size: Size, columns: number): { min: number; max: numbe
   const squares = (size.height - 2 * margin) / cell
   const best = Math.max(1, Math.round(squares))
   return { min: Math.min(best, Math.max(1, Math.ceil(squares / 1.5))), max: Math.max(best, Math.floor(squares * 1.5)), best }
+}
+
+/** マス目の列数と字数。マス目でなければ null */
+export function gridOf(size: Size, { kind, columns, rows }: Underlay): { columns: number; rows: number } | null {
+  if (kind !== 'grid') return null
+  const { min, max } = rowRange(size, columns)
+  return { columns, rows: Math.min(max, Math.max(min, rows)) }
 }
 
 export function guideLines(size: Size, underlay: Underlay): GuideLine[] {
@@ -39,9 +46,8 @@ export function guideLines(size: Size, underlay: Underlay): GuideLine[] {
     case 'center':
       return [vertical(size.width / 2), horizontal(size.height / 2)]
     case 'grid': {
-      const { min, max } = rowRange(size, underlay.columns)
-      const rows = Math.min(max, Math.max(min, underlay.rows))
-      return [...divide(left, right, underlay.columns).map(vertical), ...divide(top, bottom, rows).map(horizontal)]
+      const { columns, rows } = gridOf(size, underlay)!
+      return [...divide(left, right, columns).map(vertical), ...divide(top, bottom, rows).map(horizontal)]
     }
     case 'rules':
       return [...divide(left, right, underlay.rules).map(vertical), horizontal(top), horizontal(bottom)]

@@ -1,21 +1,23 @@
 import { useState, type RefObject } from 'react'
 import { useAutosave } from '../../state/autosave'
 import { useSettings, type ColorSchemeSetting } from '../../state/settings'
-import { Button, ChoiceGroup, Dialog } from '../../ui'
+import { Button, ChoiceGroup, Dialog, Icon } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
+import { TehonPanel } from '../tehon/TehonPanel'
 import { BrushPanel } from './BrushPanel'
 import { InkPanel } from './InkPanel'
 import type { PanelId } from './panelInfo'
 import { PaperPanel } from './PaperPanel'
 import styles from './panels.module.scss'
 
-type PanelContentProps = { panel: PanelId; stageRef: RefObject<PaperStage | null> }
+type PanelContentProps = { panel: PanelId; stageRef: RefObject<PaperStage | null>; onPanelChange: (panel: PanelId) => void }
 
-export function PanelContent({ panel, stageRef }: PanelContentProps) {
+export function PanelContent({ panel, stageRef, onPanelChange }: PanelContentProps) {
   if (panel === 'paper') return <PaperPanel stageRef={stageRef} />
   if (panel === 'brush') return <BrushPanel stageRef={stageRef} />
   if (panel === 'ink') return <InkPanel stageRef={stageRef} />
-  return <MorePanel />
+  if (panel === 'tehon') return <TehonPanel stageRef={stageRef} />
+  return <MorePanel onTehon={() => onPanelChange('tehon')} />
 }
 
 const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
@@ -24,13 +26,18 @@ const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
   { value: 'dark', label: '暗い' },
 ]
 
-function MorePanel() {
+function MorePanel({ onTehon }: { onTehon: () => void }) {
   const isAutosaving = useAutosave((state) => state.isWorking)
   const colorScheme = useSettings((state) => state.colorScheme)
   const { update, reset } = useSettings.getState()
   const [isAsking, setIsAsking] = useState(false)
   return (
     <div className={styles.stack}>
+      <div>
+        <Button variant="filledTonal" color="secondary" size="m" icon={<Icon name="menu_book" />} onClick={onTehon}>
+          お手本をなぞる
+        </Button>
+      </div>
       <section>
         <h3>書きかけの字</h3>
         <p className={styles.note}>

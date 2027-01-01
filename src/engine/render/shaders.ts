@@ -303,6 +303,7 @@ uniform sampler2D u_preview;
 uniform vec3 u_color;
 uniform vec3 u_paleColor;  // 薄い所の色
 uniform float u_density;
+uniform float u_opacity;  // お手本は薄く重ねる
 uniform vec2 u_pixels;    // 0 なら仮の表示を使わない
 uniform int u_taps;       // 縮小表示で線がちらつかないよう、縦横にこの数だけ読んで均す
 in vec2 v_uv;
@@ -320,5 +321,21 @@ void main() {
   float stroke = sum.y;
   if (u_pixels.x > 0.0) stroke = max(stroke, texture(u_preview, gl_FragCoord.xy / u_pixels).r);
   float alpha = 1.0 - (1.0 - sum.x) * (1.0 - stroke * u_density);
-  color = vec4(mix(u_paleColor, u_color, smoothstep(0.25, 0.95, alpha)), 1.0) * alpha;
+  color = vec4(mix(u_paleColor, u_color, smoothstep(0.25, 0.95, alpha)), 1.0) * alpha * u_opacity;
+}`
+
+/** お手本の文字と画像。文字は乗算済みアルファ、画像は紙に掛け合わせる色を返す */
+export const PICTURE_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D u_source;
+uniform vec3 u_color;
+uniform float u_opacity;
+uniform bool u_isMask;
+in vec2 v_uv;
+out vec4 color;
+void main() {
+  vec4 texel = texture(u_source, v_uv);
+  color = u_isMask
+    ? vec4(u_color, 1.0) * texel.a * u_opacity
+    : vec4(mix(vec3(1.0), texel.rgb + (1.0 - texel.a), u_opacity), 1.0);
 }`

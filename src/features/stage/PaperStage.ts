@@ -1,6 +1,7 @@
 import { BrushTip } from '../../engine/brush/BrushTip'
 import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
 import { Renderer, type ImageOptions, type Overview, type Viewport } from '../../engine/render/Renderer'
+import type { TehonContent, TehonPlace } from '../../engine/render/tehon'
 import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Size, Stroke, View } from '../../engine/types'
 import { FLICK, type FlickParams } from '../../input/flick'
 import { createSeed } from '../../platform'
@@ -9,6 +10,7 @@ import type { PressureRange } from '../../input/pressure'
 import { SENSITIVITY, StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
 import { attachViewGestures } from '../../input/viewGestures'
 import { encodePng } from '../../storage/image'
+import { TehonPlayer } from './TehonPlayer'
 import {
   clampView, fitView, interpolateView, panView, pinchView, toPaper, zoomView, type Area, type Pinch, type Point,
 } from '../../paper/viewport'
@@ -42,10 +44,14 @@ export type PaperStageOptions = {
   onWritingChange: (isWriting: boolean) => void
   /** 紙を描けなくなったまま戻らないとき true、戻ったら false */
   onLostChange: (isLost: boolean) => void
+  /** 筆順の再生が進んだ。再生していなければ null */
+  onPlaybackChange: (playback: Playback | null) => void
   /** 1 画を書き終えた。samples は書いた軌跡 */
   onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'seed' | 'samples'>) => void
   tools: () => StageTools
 }
+
+export type Playback = { isPlaying: boolean; done: number; total: number }
 
 type LiveStroke = Pick<Stroke, 'brush' | 'ink' | 'seed'> & {
   tip: BrushTip
@@ -87,6 +93,10 @@ export class PaperStage {
   #isMoving = false
   #strokes: readonly Stroke[] = []
   #live: LiveStroke | null = null
+  #tehon: TehonContent | null = null
+  #tehonPlace: TehonPlace | null = null
+  #player: TehonPlayer | null = null
+  #playedAt = 0
   #model: BrushModel = BRUSH_MODEL
   /** 書き味の調整画面(?tune)が使う */
   synthesis: SynthesisParams = SYNTHESIS
@@ -180,6 +190,56 @@ export class PaperStage {
     this.#requestFrame()
   }
 
+  setTehon(content: TehonContent | null): void {
+    this.stopTehon()
+    this.#tehon = content
+    this.#renderer.setTehon(content)
+    this.#requestFrame()
+  }
+
+  setTehonPlace(place: TehonPlace): void {
+    this.#tehonPlace = place
+    this.#renderer.setTehonPlace(place)
+    this.#requestFrame()
+  }
+
+  /** 筆順を再生する。step なら次の 1 画だけ。speed は 1 で書いたときの速さ */
+  playTehon(mode: 'all' | 'step', speed: number): void {
+    if (this.#tehon?.kind !== 'strokes' || this.#tehon.strokes.length === 0) return
+    if (!this.#player || this.#player.isDone) this.#player = new TehonPlayer(this.#tehon.strokes)
+    this.#player.play(mode, speed)
+    this.#renderer.showPlayback(this.#tehon, this.#player.done)
+    this.#playedAt = performance.now()
+    this.#reportPlayback()
+    this.#requestFrame()
+  }
+
+  /** 再生をやめ、書いた途中の線も消す */
+  stopTehon(): void {
+    if (!this.#player) return
+    this.#player = null
+    this.#renderer.stopPlayback()
+    this.#options.onPlaybackChange(null)
+    this.#requestFrame()
+  }
+
+  #reportPlayback(): void {
+    const player = this.#player
+    this.#options.onPlaybackChange(player && { isPlaying: player.isPlaying, done: player.done, total: player.total })
+  }
+
+  #advancePlayback(now: number): void {
+    const player = this.#player
+    if (!player?.isPlaying || this.#tehon?.kind !== 'strokes') return
+    // 裏に回っていた間の分を、一気に進めない
+    const { dabs, stroke, hasFinished } = player.advance(Math.min(100, now - this.#playedAt))
+    this.#playedAt = now
+    if (stroke) this.#renderer.paintPlayback(dabs, stroke)
+    if (hasFinished) this.#renderer.showPlayback(this.#tehon, player.done)
+    if (hasFinished || !player.isPlaying) this.#reportPlayback()
+    this.#requestFrame()
+  }
+
   /** 筆の性質を変えて、書いた線をすべて描き直す(?tune) */
   setBrushModel(model: BrushModel): void {
     this.#model = model
@@ -211,6 +271,12 @@ export class PaperStage {
     return this.#live ? null : this.#renderer.renderSample(strokes, size, width)
   }
 
+  /** 作品全体を小さく描いたもの */
+  renderThumbnail(strokes: readonly Stroke[], surface: PaperSurface, width: number): ImageData | null {
+    const height = (width * surface.size.height) / surface.size.width
+    return this.#renderer.renderSample(strokes, surface.size, width, surface, width * height * 4)
+  }
+
   /** 保存・共有する PNG。作っている間に紙や字を変えないこと */
   async renderImage(options: ImageOptions, signal: AbortSignal): Promise<Blob> {
     const size = this.#renderer.imageSize
@@ -236,6 +302,9 @@ export class PaperStage {
     this.#renderer.setGuides(this.#guides)
     this.#renderer.setBrushModel(this.#model)
     this.#renderer.setStrokes(this.#strokes)
+    this.stopTehon()
+    this.#renderer.setTehon(this.#tehon)
+    if (this.#tehonPlace) this.#renderer.setTehonPlace(this.#tehonPlace)
     // ここまで来れば描ける。途中で失敗したら、知らせが出るのに任せる
     clearTimeout(this.#lostTimer)
     this.#options.onLostChange(false)
@@ -372,6 +441,7 @@ export class PaperStage {
     this.#frame = requestAnimationFrame((now) => {
       this.#frame = 0
       this.#advanceSettle(now)
+      this.#advancePlayback(now)
       if (this.#live) {
         this.#input.tick(now)
         // 筆を止めている間も墨が溜まるため、離すまで毎フレーム描く

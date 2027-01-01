@@ -6,10 +6,13 @@ import { createId } from '../../platform'
 import { useArtwork } from '../../state/artwork'
 import { useAutosave } from '../../state/autosave'
 import { usePaper } from '../../state/paper'
+import { useTehon } from '../../state/tehon'
 import { gammaOf } from '../../input/StrokeRecorder'
 import { currentBrush, useSettings } from '../../state/settings'
 import { Button, Icon, IconButton } from '../../ui'
-import { PaperStage } from './PaperStage'
+import { connectTehon } from '../tehon/connectTehon'
+import { TehonControls } from '../tehon/TehonControls'
+import { PaperStage, type Playback } from './PaperStage'
 import styles from './Stage.module.scss'
 
 export type StageProps = {
@@ -28,6 +31,8 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
   const load = useArtwork((state) => state.load)
   const [isUnavailable, setIsUnavailable] = useState(false)
   const [isLost, setIsLost] = useState(false)
+  const [playback, setPlayback] = useState<Playback | null>(null)
+  const hasTehon = useTehon((state) => state.source !== null)
   const isSaved = useAutosave((state) => state.isWorking)
 
   useEffect(() => {
@@ -36,6 +41,7 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
       stage = new PaperStage(element.current!, canvas.current!, {
         onFitChange: setIsFit,
         onLostChange: setIsLost,
+        onPlaybackChange: setPlayback,
         onWritingChange: (isWriting) => handleWritingChange(isWriting),
         onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main' }),
         tools: () => {
@@ -75,7 +81,7 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
     const applyStrokes = () => stage.setStrokes(useArtwork.getState().strokes)
     applyAll()
     applyStrokes()
-    const cleanups = [useArtwork.subscribe(applyStrokes), usePaper.subscribe(applyAll), useSettings.subscribe(applyGuides)]
+    const cleanups = [useArtwork.subscribe(applyStrokes), usePaper.subscribe(applyAll), useSettings.subscribe(applyGuides), connectTehon(stage)]
     return () => {
       for (const cleanup of cleanups) cleanup()
       stage.dispose()
@@ -107,6 +113,7 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
       <div
         ref={element}
         className={styles.stage}
+        data-has-tehon={hasTehon || undefined}
         data-testid="stage"
         role="group"
         tabIndex={0}
@@ -145,6 +152,7 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
           </Button>
         </div>
       )}
+      {hasTehon && <TehonControls stageRef={stageRef} playback={playback} />}
       {!isFit && (
         <div className={styles.fit}>
           <IconButton

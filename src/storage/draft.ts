@@ -1,48 +1,6 @@
-import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { Stroke } from '../engine/types'
 import { parseArtwork, type Artwork } from './artworkSchema'
-
-/** 書きかけは 1 つだけ。線を 1 画ずつ別に置き、書くたびに全部を書き直さずに済ませる */
-interface DraftSchema extends DBSchema {
-  draft: { key: 'current'; value: Omit<Artwork, 'strokes'> & { strokeIds: string[] } }
-  strokes: { key: string; value: Stroke }
-}
-
-const NAME = 'kakizome'
-const VERSION = 1
-
-let connection: Promise<IDBPDatabase<DraftSchema>> | null = null
-
-function connect(): Promise<IDBPDatabase<DraftSchema>> {
-  const forget = () => {
-    if (connection === opening) connection = null
-  }
-  const opening = openDB<DraftSchema>(NAME, VERSION, {
-    upgrade(db) {
-      db.createObjectStore('draft')
-      db.createObjectStore('strokes', { keyPath: 'id' })
-    },
-    // 別のタブが新しい版を開こうとしたら譲る
-    blocking(_current, _blocked, event) {
-      ;(event.target as IDBDatabase).close()
-      forget()
-    },
-    // 裏に回っている間に、ブラウザが接続を切ることがある
-    terminated: forget,
-  })
-  opening.catch(forget)
-  return opening
-}
-
-/** 切れた接続をつかんでいたら、1 度だけつなぎ直す */
-async function withDatabase<T>(action: (db: IDBPDatabase<DraftSchema>) => Promise<T>): Promise<T> {
-  try {
-    return await action(await (connection ??= connect()))
-  } catch {
-    connection = null
-    return action(await (connection ??= connect()))
-  }
-}
+import { withDatabase, type Database } from './db'
 
 export function loadDraft(): Promise<Artwork | null> {
   return withDatabase(async (db) => {
@@ -75,17 +33,22 @@ export function saveDraft({ strokes, ...rest }: Artwork): Promise<void> {
   })
 }
 
-/** 書きかけを消す。保存する場所がいっぱいでも消せるよう、置き場所ごと無くす */
-export async function clearDraft(): Promise<void> {
-  const db = await connection?.catch(() => null)
-  db?.close()
-  connection = null
-  known = new Set()
-  await deleteDB(NAME)
+/** 書きかけと、今のお手本を消す。お手本帳は残す */
+export function clearDraft(): Promise<void> {
+  return withDatabase(async (db) => {
+    const tx = db.transaction(['draft', 'strokes', 'tehon'], 'readwrite')
+    await Promise.all([
+      tx.objectStore('draft').clear(),
+      tx.objectStore('strokes').clear(),
+      tx.objectStore('tehon').clear(),
+      tx.done,
+    ])
+    known = new Set()
+  })
 }
 
 /** 別のタブが消した線を戻し、残していった線を片付ける。最後に保存したタブの内容が残る */
-async function reconcile(db: IDBPDatabase<DraftSchema>, wanted: ReadonlyMap<string, Stroke>): Promise<void> {
+async function reconcile(db: Database, wanted: ReadonlyMap<string, Stroke>): Promise<void> {
   const tx = db.transaction('strokes', 'readwrite')
   const stored = new Set(await tx.store.getAllKeys())
   const missing = [...wanted].filter(([id]) => !stored.has(id))

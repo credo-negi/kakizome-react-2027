@@ -1,0 +1,13 @@
+.section {
+  display: grid;
+  gap: 12px;
+
+  p,
+  h3 {
+    margin: 0;
+  }
+
+  p:empty {
+    display: none;
+  }
+}
