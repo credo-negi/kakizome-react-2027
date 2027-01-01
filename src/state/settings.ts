@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { BrushParams } from '../engine/types'
+import type { BrushParams, InkParams } from '../engine/types'
 import { DEFAULT_SETTINGS, parseSettings, type Settings } from './settingsSchema'
 
 export type { BrushKind, Calibration, ColorSchemeSetting, Settings } from './settingsSchema'
@@ -61,4 +61,10 @@ export function startSavingSettings(): void {
 /** 今選んでいる筆 */
 export function currentBrush({ brushKind, brushSizes, brushAngle }: Settings): BrushParams {
   return { size: brushSizes[brushKind], angle: brushAngle }
+}
+
+/** 今持っている筆と墨。名前を書く間は、名前用の小筆になる */
+export function currentTools(settings: Settings, isNaming: boolean): { brush: BrushParams; ink: Omit<InkParams, 'load'> } {
+  const { name, ink } = settings
+  return isNaming ? { brush: { size: name.size, angle: name.angle }, ink: name.ink } : { brush: currentBrush(settings), ink }
 }

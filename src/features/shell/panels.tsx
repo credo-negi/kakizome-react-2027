@@ -3,6 +3,7 @@ import { useAutosave } from '../../state/autosave'
 import { useSettings, type ColorSchemeSetting } from '../../state/settings'
 import { Button, ChoiceGroup, Dialog, Icon } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
+import { SealPanel } from '../seal/SealPanel'
 import { TehonPanel } from '../tehon/TehonPanel'
 import { BrushPanel } from './BrushPanel'
 import { InkPanel } from './InkPanel'
@@ -10,14 +11,20 @@ import type { PanelId } from './panelInfo'
 import { PaperPanel } from './PaperPanel'
 import styles from './panels.module.scss'
 
-type PanelContentProps = { panel: PanelId; stageRef: RefObject<PaperStage | null>; onPanelChange: (panel: PanelId) => void }
+type PanelContentProps = {
+  panel: PanelId
+  stageRef: RefObject<PaperStage | null>
+  onPanelChange: (panel: PanelId) => void
+  onClose: () => void
+}
 
-export function PanelContent({ panel, stageRef, onPanelChange }: PanelContentProps) {
+export function PanelContent({ panel, stageRef, onPanelChange, onClose }: PanelContentProps) {
   if (panel === 'paper') return <PaperPanel stageRef={stageRef} />
   if (panel === 'brush') return <BrushPanel stageRef={stageRef} />
   if (panel === 'ink') return <InkPanel stageRef={stageRef} />
   if (panel === 'tehon') return <TehonPanel stageRef={stageRef} />
-  return <MorePanel onTehon={() => onPanelChange('tehon')} />
+  if (panel === 'seal') return <SealPanel stageRef={stageRef} onClose={onClose} />
+  return <MorePanel onPanelChange={onPanelChange} />
 }
 
 const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
@@ -26,7 +33,7 @@ const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
   { value: 'dark', label: '暗い' },
 ]
 
-function MorePanel({ onTehon }: { onTehon: () => void }) {
+function MorePanel({ onPanelChange }: Pick<PanelContentProps, 'onPanelChange'>) {
   const isAutosaving = useAutosave((state) => state.isWorking)
   const colorScheme = useSettings((state) => state.colorScheme)
   const { update, reset } = useSettings.getState()
@@ -34,8 +41,13 @@ function MorePanel({ onTehon }: { onTehon: () => void }) {
   return (
     <div className={styles.stack}>
       <div>
-        <Button variant="filledTonal" color="secondary" size="m" icon={<Icon name="menu_book" />} onClick={onTehon}>
+        <Button variant="filledTonal" color="secondary" size="m" icon={<Icon name="menu_book" />} onClick={() => onPanelChange('tehon')}>
           お手本をなぞる
+        </Button>
+      </div>
+      <div>
+        <Button variant="filledTonal" color="secondary" size="m" icon={<Icon name="approval" />} onClick={() => onPanelChange('seal')}>
+          落款を押す
         </Button>
       </div>
       <section>

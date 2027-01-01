@@ -27,10 +27,14 @@ type Artwork = {
   engineVersion: number
   paper: { id: PaperId; landscape: boolean; texture: TextureId; textureStrength: number; seed: number }
   strokes: Stroke[]
-  load: number       // 次に書くときの墨の残量
+  load: number       // 次に書くときの墨の残量(大筆)
+  seals: Seal[]      // 落款。無い作品も開ける
 }
 ```
 
+- 名前(`layer: 'name'`)は別の筆で書くので、大筆の墨の残量を変えない。
+- 印は、字の形(`mask`、160 × 160)を押した時点で作って持つ。書体は端末で違うため、後から作り直さない。
+  縁のゆらぎ・欠け・むらは `seed` から、印に対する割合の座標で計算する(`SEAL_FRAGMENT`)。
 - 後から設定を変えても過去の線が変わらないよう、設定は `Stroke` に写しを持つ。
 - 絵が変わる修正をしたら `engineVersion` を上げる。
 - 自動保存(`src/storage/draft.ts`)は書き込みを先に出し切る。読み取りを挟むと、直後に閉じたとき
@@ -160,9 +164,9 @@ Catmull-Rom(centripetal)で曲線にし、`max(0.15r, 0.1mm)` 間隔で接地面
 
 - 1 画の中では `MAX` なので、Dab が重なっても濃くならない。
 - 確定時に `ink = 1 - (1 - ink) * (1 - stroke)` で重ねる。淡墨を重ねると濃くなる。
-- 表示は「紙 → 下敷き(透け) → お手本 → 墨」の順に、画面の解像度で合成する。
+- 表示は「紙 → 下敷き(透け) → お手本 → 墨 → 落款」の順に、画面の解像度で合成する。
   お手本(`render/tehon.ts`)は、画面に出すときだけ重ね、書き出しでは通らない。
-  拡張の落款は墨の上に差し込む。
+  落款(`render/seal.ts`)は墨の上に重ね、書き出しにも入れる。
 - 毎フレーム更新するのは、新しい Dab の範囲だけにする。
 
 ### かすれ

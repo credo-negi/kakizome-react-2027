@@ -1,6 +1,7 @@
 const ICON_NAMES = [
-  'brush', 'close', 'content_copy', 'delete', 'description', 'download', 'fit_screen', 'image', 'menu_book',
-  'more_horiz', 'play_arrow', 'redo', 'share', 'skip_next', 'stop', 'undo', 'visibility', 'visibility_off',
+  'add', 'approval', 'brush', 'check', 'close', 'content_copy', 'delete', 'description', 'download', 'fit_screen', 'image', 'menu_book',
+  'more_horiz', 'play_arrow', 'redo', 'remove', 'rotate_left', 'rotate_right', 'share', 'signature',
+  'skip_next', 'stop', 'undo', 'visibility', 'visibility_off',
   'water_drop',
 ] as const
 

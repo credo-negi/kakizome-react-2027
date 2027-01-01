@@ -8,8 +8,9 @@
   position: absolute;
   inset: 0;
   // 紙を置く範囲。PaperStage がこの余白を読み取る。
+  // 上には「名前」とお手本の操作ボタンが並ぶ。
   // 端のスワイプで前の画面へ戻る操作と重ならないよう、左右を空ける
-  padding: calc(16px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+  padding: calc(80px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
     calc(96px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
   touch-action: none;
   user-select: none;
@@ -18,18 +19,8 @@
 
   // Shell.tsx の SIDE_LAYOUT と揃える
   @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
-    padding: calc(16px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+    padding: calc(16px + env(safe-area-inset-top)) calc(128px + env(safe-area-inset-right))
       calc(16px + env(safe-area-inset-bottom)) calc(112px + env(safe-area-inset-left));
-  }
-
-  // お手本の操作ボタンの分を空ける。ボタンの位置は TehonControls.module.scss
-  &[data-has-tehon] {
-    padding-top: calc(72px + env(safe-area-inset-top));
-
-    @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
-      padding-top: calc(16px + env(safe-area-inset-top));
-      padding-right: calc(80px + env(safe-area-inset-right));
-    }
   }
 
   &:focus-visible {
@@ -45,10 +36,53 @@
   height: 100%;
 }
 
-.fit {
+.corner {
   position: absolute;
-  top: calc(16px + env(safe-area-inset-top));
+  top: calc(12px + env(safe-area-inset-top));
   right: calc(16px + env(safe-area-inset-right));
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  // 隙間でも紙に触れられるようにする
+  pointer-events: none;
+  transition: opacity 150ms;
+
+  > * {
+    pointer-events: auto;
+  }
+
+  // 書いている間は、うっかり触れても反応しないようにする
+  [data-writing] & {
+    opacity: 0.3;
+
+    > * {
+      pointer-events: none;
+    }
+  }
+}
+
+.sealFrame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 2px dashed var(--omr-color-primary-container);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.hint {
+  position: absolute;
+  top: calc(20px + env(safe-area-inset-top));
+  left: 50%;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: var(--omr-color-inverse-surface);
+  color: var(--omr-color-inverse-on-surface);
+  font: 400 14px/20px var(--omr-typescale-font-family-body-medium);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .unavailable {

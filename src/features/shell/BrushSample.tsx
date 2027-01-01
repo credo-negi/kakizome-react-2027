@@ -3,7 +3,8 @@ import { HANDS } from '../../engine/fixtures/hands'
 import { handStroke } from '../../input/handStroke'
 import { gammaOf, SENSITIVITY } from '../../input/StrokeRecorder'
 import { usePaper } from '../../state/paper'
-import { currentBrush, useSettings } from '../../state/settings'
+import { useMode } from '../../state/mode'
+import { currentTools, useSettings } from '../../state/settings'
 import type { PaperStage } from '../stage/PaperStage'
 import styles from './panels.module.scss'
 
@@ -17,9 +18,10 @@ export function BrushSample({ stageRef }: { stageRef: RefObject<PaperStage | nul
   const canvas = useRef<HTMLCanvasElement>(null)
   const settings = useSettings()
   const paper = usePaper()
-  const brush = currentBrush(settings)
+  const isNaming = useMode((state) => state.isNaming)
+  const { brush, ink } = currentTools(settings, isNaming)
   // 太い筆では広い範囲を写す。それ以外は同じ縮尺にして、太さの違いが見えるようにする
-  const width = Math.max(120, Math.ceil((brush.size * 4) / 10) * 10)
+  const width = Math.max(isNaming ? 40 : 120, Math.ceil((brush.size * 4) / 10) * 10)
 
   useEffect(() => {
     // スライダーを動かしている間は、1 フレームに 1 回だけ描く
@@ -31,9 +33,9 @@ export function BrushSample({ stageRef }: { stageRef: RefObject<PaperStage | nul
       }
       const scale = width / 120
       const strokes = [
-        handStroke(HANDS.横画, { left: 4 * scale, top: -5 * scale, size: 66 * scale }, { ...options, seed: 1, ink: { ...settings.ink, load: 1 } }),
+        handStroke(HANDS.横画, { left: 4 * scale, top: -5 * scale, size: 66 * scale }, { ...options, seed: 1, ink: { ...ink, load: 1 } }),
         // 墨が減ったところから書き、かすれ方も見せる
-        handStroke(HANDS.左はらい, { left: 74 * scale, top: 4 * scale, size: 48 * scale }, { ...options, seed: 2, ink: { ...settings.ink, load: 0.38 } }),
+        handStroke(HANDS.左はらい, { left: 74 * scale, top: 4 * scale, size: 48 * scale }, { ...options, seed: 2, ink: { ...ink, load: 0.38 } }),
       ]
       const image = stageRef.current?.renderSample(strokes, { width, height: width * RATIO }, PIXELS)
       if (image) canvas.current?.getContext('2d')?.putImageData(image, 0, 0)

@@ -60,6 +60,32 @@ export type Stroke = {
   samples: readonly Sample[]
 }
 
+/** 印の字の形の細かさ。縦横の画素数 */
+export const SEAL_MASK = 160
+
+/** 落款の印。色は朱に決まっている */
+export type Seal = {
+  id: string
+  /** 中心 */
+  x: number
+  y: number
+  /** 一辺、または直径 */
+  size: number
+  /** 右回り(ラジアン) */
+  angle: number
+  shape: 'square' | 'round'
+  /** 白文は字が白く、朱文は字が朱い */
+  style: 'white' | 'red'
+  /** 欠けとかすれの乱数種 */
+  seed: number
+  text: string
+  /**
+   * 押した時点の字の形。上の行から順に、字の所が 255。
+   * 書体は端末によって違うため、後から text で描き直さない
+   */
+  mask: Uint8Array<ArrayBuffer>
+}
+
 /** 筆が紙に触れている、ある瞬間の形。腹の円と穂先の円を包む、しずく形 */
 export type Dab = {
   x: number

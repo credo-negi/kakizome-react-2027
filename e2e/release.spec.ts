@@ -18,21 +18,28 @@ async function write(page: Page) {
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  for (const screen of ['紙だけ', '筆', '墨', '紙', 'その他', 'お手本', '画像で保存・共有'] as const) {
+  for (const screen of ['紙だけ', '筆', '墨', '紙', 'その他', 'お手本', '落款', '印を動かす', '名前', '画像で保存・共有'] as const) {
     test(`読み上げと文字の対比に問題が無い: ${screen}(${colorScheme})`, async ({ page, browserName, baseURL }) => {
       test.skip(browserName !== 'chromium' || baseURL!.startsWith('http:'), '結果はブラウザによらない')
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
       await page.goto('/')
       await write(page)
-      if (screen !== '紙だけ') {
-        await button(page, screen === 'お手本' ? 'その他' : screen).click()
+      if (screen === '名前') await button(page, '小筆で名前を書く').click()
+      else if (screen !== '紙だけ') {
+        const isInMore = screen === 'お手本' || screen === '落款' || screen === '印を動かす'
+        await button(page, isInMore ? 'その他' : screen).click()
         if (screen === 'お手本') {
           await button(page, 'お手本をなぞる').click()
           await button(page, '今の字をお手本にする').click()
           await button(page, 'このまま書く').click()
           await expect(button(page, '選んだお手本を消す')).toBeVisible()
+        } else if (isInMore) {
+          await button(page, '落款を押す').click()
+          await page.getByRole('textbox', { name: '印にする字' }).fill('春')
+          await expect(button(page, '紙に押す')).toBeEnabled()
+          if (screen === '印を動かす') await button(page, '紙に押す').click()
         }
-        await expect(page.getByRole('dialog')).toHaveCount(1)
+        await expect(page.getByRole('dialog')).toHaveCount(screen === '印を動かす' ? 0 : 1)
         if (screen === '画像で保存・共有') await expect(page.locator('[aria-busy=false]')).toBeVisible()
       }
       await page.waitForTimeout(200)

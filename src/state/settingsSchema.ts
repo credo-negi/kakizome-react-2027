@@ -1,4 +1,4 @@
-import type { InkParams } from '../engine/types'
+import type { InkParams, Seal } from '../engine/types'
 import { FULL_CIRCLE, type PressureRange } from '../input/pressure'
 import { MAX_COLUMNS, type Underlay } from '../paper/underlay'
 import { booleanOf, integerOf, numberOf, objectOf, oneOf, type Unknown } from '../storage/parse'
@@ -21,6 +21,10 @@ export type Settings = {
   calibration: Record<'pen' | 'touch', Calibration>
   /** 墨の残量は書くたびに変わるので、state/artwork.ts にある */
   ink: Omit<InkParams, 'load'>
+  /** 名前用の小筆。大筆とは別に覚える */
+  name: { size: number; angle: number; ink: Omit<InkParams, 'load'> }
+  /** 次に作る印 */
+  seal: Pick<Seal, 'text' | 'shape' | 'style'>
   /** 墨を自分で付ける。切のときは、1 画ごとに少しずつ戻る */
   manualInk: boolean
   /** 指で書くとき、筆先を指の少し上に出す */
@@ -33,6 +37,9 @@ export type Settings = {
 
 export const BRUSH_SIZE = { min: 2, max: 100 } as const
 
+export const NAME_BRUSH_SIZE = { min: 1, max: 30 } as const
+export const MAX_SEAL_TEXT = 6
+
 export const DEFAULT_SETTINGS: Settings = {
   brushKind: 'large',
   brushSizes: { large: 22, medium: 12, small: 5 },
@@ -41,6 +48,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pressureSensitivity: 50,
   calibration: { pen: null, touch: null },
   ink: { density: 1, dryness: 0.35, bleed: 0.2 },
+  name: { size: 6, angle: (207 * Math.PI) / 180, ink: { density: 1, dryness: 0.2, bleed: 0.1 } },
+  seal: { text: '', shape: 'square', style: 'white' },
   manualInk: false,
   fingerOffset: false,
   fingerWithPen: false,
@@ -56,12 +65,21 @@ function calibrationOf(value: unknown): Calibration {
     : null
 }
 
+function inkOf(value: unknown, d: Settings['ink']): Settings['ink'] {
+  const ink = objectOf(value)
+  return {
+    density: numberOf(ink.density, 0.1, 1, d.density),
+    dryness: numberOf(ink.dryness, 0, 1, d.dryness),
+    bleed: numberOf(ink.bleed, 0, 1, d.bleed),
+  }
+}
+
 /** 保存されていた値を、使える設定にする。欠けた項目や壊れた項目だけが既定値になる */
 export function parseSettings(value: unknown): Settings {
   const saved = objectOf(value)
-  const [sizes, ink, underlay, calibration] = [saved.brushSizes, saved.ink, saved.underlay, saved.calibration].map(
-    objectOf,
-  ) as [Unknown, Unknown, Unknown, Unknown]
+  const [sizes, underlay, calibration, name, seal] = [
+    saved.brushSizes, saved.underlay, saved.calibration, saved.name, saved.seal,
+  ].map(objectOf) as [Unknown, Unknown, Unknown, Unknown, Unknown]
   const d = DEFAULT_SETTINGS
   const size = (kind: BrushKind) => numberOf(sizes[kind], BRUSH_SIZE.min, BRUSH_SIZE.max, d.brushSizes[kind])
   return {
@@ -71,10 +89,16 @@ export function parseSettings(value: unknown): Settings {
     useTilt: booleanOf(saved.useTilt, d.useTilt),
     pressureSensitivity: numberOf(saved.pressureSensitivity, 0, 100, d.pressureSensitivity),
     calibration: { pen: calibrationOf(calibration.pen), touch: calibrationOf(calibration.touch) },
-    ink: {
-      density: numberOf(ink.density, 0.1, 1, d.ink.density),
-      dryness: numberOf(ink.dryness, 0, 1, d.ink.dryness),
-      bleed: numberOf(ink.bleed, 0, 1, d.ink.bleed),
+    ink: inkOf(saved.ink, d.ink),
+    name: {
+      size: numberOf(name.size, NAME_BRUSH_SIZE.min, NAME_BRUSH_SIZE.max, d.name.size),
+      angle: numberOf(name.angle, 0, FULL_CIRCLE, d.name.angle),
+      ink: inkOf(name.ink, d.name.ink),
+    },
+    seal: {
+      text: typeof seal.text === 'string' ? [...seal.text].slice(0, MAX_SEAL_TEXT).join('') : d.seal.text,
+      shape: oneOf(seal.shape, ['square', 'round'], d.seal.shape),
+      style: oneOf(seal.style, ['white', 'red'], d.seal.style),
     },
     manualInk: booleanOf(saved.manualInk, d.manualInk),
     fingerOffset: booleanOf(saved.fingerOffset, d.fingerOffset),

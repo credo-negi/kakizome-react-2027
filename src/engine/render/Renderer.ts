@@ -1,13 +1,14 @@
 import type { BrushModel } from '../brush/model'
-import type { Dab, GuideLine, PaperSurface, Size, Stroke, View } from '../types'
+import type { Dab, GuideLine, PaperSurface, Seal, Size, Stroke, View } from '../types'
 import { Bleed } from './Bleed'
 import { DabPainter } from './DabPainter'
 import { createProgram, createTarget, WebGLUnavailableError, type Program, type Target } from './gl'
 import { InkLayer } from './InkLayer'
+import { SealTextures } from './seal'
 import { uploadPicture, type Picture, type TehonContent, type TehonPlace } from './tehon'
 import { PAPER_TEXTURES } from './paperTextures'
 import {
-  COMMIT_FRAGMENT, COPY_FRAGMENT, FLAT_FRAGMENT, INK_FRAGMENT, PAPER_FRAGMENT, PICTURE_FRAGMENT, RECT_VERTEX, SHADOW_FRAGMENT,
+  COMMIT_FRAGMENT, COPY_FRAGMENT, FLAT_FRAGMENT, INK_FRAGMENT, PAPER_FRAGMENT, PICTURE_FRAGMENT, RECT_VERTEX, SEAL_FRAGMENT, SHADOW_FRAGMENT,
 } from './shaders'
 
 /** 表示領域。width と height は CSS ピクセル */
@@ -18,6 +19,10 @@ const INK_COLOR = [0.078, 0.067, 0.059] as const
 const PALE_INK_COLOR = [0.125, 0.135, 0.16] as const
 /** お手本の色。先生が朱墨で書く手本にならう。テーマの色とは連動させない */
 const TEHON_COLOR = [0.84, 0.25, 0.16] as const
+/** 印泥の色。テーマの色とは連動させない */
+const SEAL_COLOR = [0.78, 0.15, 0.11] as const
+/** 印の見本の下地 */
+const SEAL_SAMPLE_COLOR = [0.992, 0.984, 0.965] as const
 /** お手本は薄く見せるだけなので、粗くしてメモリを節約する */
 const TEHON_PIXELS = 3_000_000
 /** 筆順の再生で書いていく線の、見える濃さ */
@@ -61,18 +66,20 @@ export type ImageOptions = {
   hasGuides: boolean
 }
 
-/** 紙・下敷き・墨を重ねて画面に描く */
+/** 紙・下敷き・お手本・墨・落款を重ねて画面に描く */
 export class Renderer {
   readonly #gl: WebGL2RenderingContext
-  readonly #programs: Record<'shadow' | 'paper' | 'copy' | 'flat' | 'commit' | 'ink' | 'picture', Program>
+  readonly #programs: Record<'shadow' | 'paper' | 'copy' | 'flat' | 'commit' | 'ink' | 'picture' | 'seal', Program>
   readonly #painter: DabPainter
   readonly #bleed: Bleed
-  /** 下から順に描く。落款は墨の後に差し込む(PLAN の拡張 B) */
+  readonly #sealTextures: SealTextures
+  /** 下から順に描く */
   readonly #stages: ((frame: Frame) => void)[]
 
   #surface: PaperSurface | null = null
   #guides: readonly GuideLine[] = []
   #ink: InkLayer | null = null
+  #seals: readonly Seal[] = []
   #live: LiveStroke | null = null
   #tehon: { layer: InkLayer | null; picture: Picture | null } | null = null
   #tehonPlace: TehonPlace = { x: 0, y: 0, scale: 1, opacity: 1 }
@@ -96,10 +103,12 @@ export class Renderer {
       commit: createProgram(gl, RECT_VERTEX, COMMIT_FRAGMENT),
       ink: createProgram(gl, RECT_VERTEX, INK_FRAGMENT),
       picture: createProgram(gl, RECT_VERTEX, PICTURE_FRAGMENT),
+      seal: createProgram(gl, RECT_VERTEX, SEAL_FRAGMENT),
     }
+    this.#sealTextures = new SealTextures(gl)
     this.#painter = new DabPainter(gl)
     this.#bleed = new Bleed(gl)
-    this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawTehon, this.#drawInk]
+    this.#stages = [this.#drawShadow, this.#drawPaper, this.#drawGuides, this.#drawTehon, this.#drawInk, this.#drawSeals]
   }
 
   get #inkTools() {
@@ -124,6 +133,11 @@ export class Renderer {
   /** 墨を、渡されたストロークの列と同じ状態にする */
   setStrokes(strokes: readonly Stroke[]): void {
     this.#ink?.sync(strokes)
+  }
+
+  setSeals(seals: readonly Seal[]): void {
+    this.#seals = seals
+    this.#sealTextures.keep(seals)
   }
 
   /** お手本を替える。画面だけに出し、保存する画像には入れない */
@@ -258,6 +272,7 @@ export class Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     if (hasGuides) this.#paintGuides(frame, GUIDE_WIDTH_MM)
     this.#paintInk(frame, layer)
+    this.#drawSeals(frame)
     gl.disable(gl.BLEND)
     const pixels = new Uint8ClampedArray(width * rows * 4)
     gl.readPixels(0, 0, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
@@ -267,6 +282,30 @@ export class Renderer {
     if (gl.isContextLost()) return null
     if (background === 'none') unmultiply(pixels)
     return new ImageData(flipRows(pixels, width * 4), width, rows)
+  }
+
+  /** 印の見本。pixels 四方に、少し余白を付けて描く */
+  renderSeal(seal: Seal, pixels: number): ImageData | null {
+    const gl = this.#gl
+    if (gl.isContextLost()) return null
+    const target = createTarget(gl, pixels, pixels, 'RGBA8')
+    if (!target) return null
+    const side = seal.size * 1.15
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer)
+    gl.viewport(0, 0, pixels, pixels)
+    gl.clearColor(...SEAL_SAMPLE_COLOR, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    const frame = { view: { scale: pixels / side, x: 0, y: 0 }, viewport: { width: pixels, height: pixels, pixelRatio: 1 } }
+    this.#paintSeal(frame, { ...seal, x: side / 2, y: side / 2 }, { width: side, height: side })
+    gl.disable(gl.BLEND)
+    this.#sealTextures.keep(this.#seals)
+    const data = new Uint8ClampedArray(pixels * pixels * 4)
+    gl.readPixels(0, 0, pixels, pixels, gl.RGBA, gl.UNSIGNED_BYTE, data)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    target.dispose()
+    return new ImageData(flipRows(data, pixels * 4), pixels, pixels)
   }
 
   /** 質感の見本。pixels 四方を、1mm あたり scale 画素で描く */
@@ -289,6 +328,7 @@ export class Renderer {
   /** 同じ canvas で作り直せるよう、コンテキスト自体は手放さない */
   dispose(): void {
     this.setTehon(null)
+    this.setSeals([])
     this.#ink?.dispose()
     this.#paperCache?.dispose()
     this.#preview?.dispose()
@@ -471,6 +511,33 @@ export class Renderer {
     gl.activeTexture(gl.TEXTURE0)
   }
 
+  readonly #drawSeals = (frame: Frame): void => {
+    for (const seal of this.#seals) this.#paintSeal(frame, seal, this.#surface!.size)
+  }
+
+  /** 紙からはみ出した分は描かない */
+  #paintSeal(frame: Frame, seal: Seal, paper: Size): void {
+    const gl = this.#gl
+    const program = this.#programs.seal
+    const { x, y, size, angle, shape, style, seed, mask } = seal
+    // 回しても、ゆらいだ縁まで入る大きさ
+    const reach = size * 0.75
+    const [left, top] = [Math.max(0, x - reach), Math.max(0, y - reach)]
+    const [right, bottom] = [Math.min(paper.width, x + reach), Math.min(paper.height, y + reach)]
+    if (right <= left || bottom <= top) return
+    program.use()
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, this.#sealTextures.get(mask))
+    gl.uniform3f(program.uniform('u_color'), ...SEAL_COLOR)
+    gl.uniform3f(program.uniform('u_place'), x, y, size)
+    gl.uniform2f(program.uniform('u_turn'), Math.cos(angle), Math.sin(angle))
+    gl.uniform1i(program.uniform('u_isRound'), shape === 'round' ? 1 : 0)
+    gl.uniform1i(program.uniform('u_isWhite'), style === 'white' ? 1 : 0)
+    gl.uniform1ui(program.uniform('u_seed'), seed)
+    gl.uniform1f(program.uniform('u_mmPerPx'), 1 / (frame.view.scale * frame.viewport.pixelRatio))
+    this.#drawRect(program, frame, [left, top, right - left, bottom - top])
+  }
+
   #drawOverview(viewport: Viewport, { rect, visible }: Overview): void {
     const [x, y, width, height] = rect
     const scale = width / this.#surface!.size.width
@@ -483,6 +550,7 @@ export class Renderer {
     fill([x - 1, y - 1, width + 2, height + 2], [0, 0, 0, 0.35])
     fill(rect, [0.98, 0.97, 0.94, 1])
     if (this.#ink) this.#paintInk({ view: { scale, x, y }, viewport }, this.#ink, { live: this.#live })
+    this.#drawSeals({ view: { scale, x, y }, viewport })
     const [left, top] = [x + visible[0] * scale, y + visible[1] * scale]
     const [w, h] = [visible[2] * scale, visible[3] * scale]
     for (const edge of [[left, top, w, 2], [left, top + h - 2, w, 2], [left, top, 2, h], [left + w - 2, top, 2, h]] as const) {

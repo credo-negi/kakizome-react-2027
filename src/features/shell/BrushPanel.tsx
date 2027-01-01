@@ -1,7 +1,8 @@
 import { useState, type RefObject } from 'react'
 import { capabilities } from '../../platform'
-import { useSettings, type BrushKind } from '../../state/settings'
-import { BRUSH_SIZE } from '../../state/settingsSchema'
+import { useMode } from '../../state/mode'
+import { currentTools, useSettings, type BrushKind } from '../../state/settings'
+import { BRUSH_SIZE, NAME_BRUSH_SIZE } from '../../state/settingsSchema'
 import { AngleDial, Button, ChoiceGroup, Slider } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
 import { BrushSample } from './BrushSample'
@@ -31,21 +32,33 @@ function directionOf(degrees: number): string {
 
 export function BrushPanel({ stageRef }: { stageRef: RefObject<PaperStage | null> }) {
   const settings = useSettings()
-  const { brushKind, brushSizes, brushAngle, useTilt, pressureSensitivity, fingerOffset, fingerWithPen, update } = settings
+  const { brushKind, brushSizes, name, useTilt, pressureSensitivity, fingerOffset, fingerWithPen, update } = settings
   const [isGuideOpen, setIsGuideOpen] = useState(false)
-  const degrees = Math.round((brushAngle * 180) / Math.PI) % 360
-  const setDegrees = (value: number) => update({ brushAngle: (value * Math.PI) / 180 })
+  const isNaming = useMode((state) => state.isNaming)
+  const { brush } = currentTools(settings, isNaming)
+  const range = isNaming ? NAME_BRUSH_SIZE : BRUSH_SIZE
+  const degrees = Math.round((brush.angle * 180) / Math.PI) % 360
+  const setSize = (size: number) =>
+    update(isNaming ? { name: { ...name, size } } : { brushSizes: { ...brushSizes, [brushKind]: size } })
+  const setDegrees = (value: number) => {
+    const angle = (value * Math.PI) / 180
+    update(isNaming ? { name: { ...name, angle } } : { brushAngle: angle })
+  }
 
   return (
     <div className={styles.stack}>
       <BrushSample stageRef={stageRef} />
-      <ChoiceGroup label="筆の種類" options={KINDS} value={brushKind} onChange={(kind) => update({ brushKind: kind })} />
+      {isNaming ? (
+        <p className={styles.note}>名前用の小筆の設定です。大筆とは別に覚えます。</p>
+      ) : (
+        <ChoiceGroup label="筆の種類" options={KINDS} value={brushKind} onChange={(kind) => update({ brushKind: kind })} />
+      )}
       <Slider
         label="筆の太さ"
-        value={brushSizes[brushKind]}
-        onChange={(size) => update({ brushSizes: { ...brushSizes, [brushKind]: size } })}
-        min={BRUSH_SIZE.min}
-        max={BRUSH_SIZE.max}
+        value={brush.size}
+        onChange={setSize}
+        min={range.min}
+        max={range.max}
         format={(value) => `${value} mm`}
       />
       <section>

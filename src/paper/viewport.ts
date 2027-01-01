@@ -33,6 +33,17 @@ export function fitView(paper: Size, area: Area): View {
   return clampView({ scale: min, x: 0, y: 0 }, paper, area)
 }
 
+/** 紙の一部が、ちょうど収まる表示 */
+export function focusView(rect: Size & Point, paper: Size, area: Area): View {
+  const scale = Math.min(MAX_SCALE, area.width / rect.width, area.height / rect.height)
+  const center = centerOf(area)
+  return clampView(
+    { scale, x: center.x - (rect.x + rect.width / 2) * scale, y: center.y - (rect.y + rect.height / 2) * scale },
+    paper,
+    area,
+  )
+}
+
 /** 拡大率を変えずに位置だけを収める。範囲より小さい向きは中央に置き、大きい向きは隙間を作らない */
 function placeWithin({ scale, x, y }: View, paper: Size, area: Area): View {
   const along = (position: number, length: number, start: number, room: number) =>

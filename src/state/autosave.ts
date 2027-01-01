@@ -17,7 +17,7 @@ export async function startAutosave(): Promise<void> {
     const draft = await Promise.race([loadDraft(), timeout])
     if (draft) {
       usePaper.setState(draft.paper)
-      useArtwork.setState({ strokes: draft.strokes, load: draft.load })
+      useArtwork.getState().open(draft)
     }
   } catch {
     // 読めなかった書きかけを上書きして消さないよう、今回は保存もしない
@@ -34,10 +34,10 @@ export async function startAutosave(): Promise<void> {
     isSaving = true
     while (isDirty) {
       isDirty = false
-      const { strokes, load } = useArtwork.getState()
+      const { strokes, seals, load } = useArtwork.getState()
       const { id, landscape, texture, textureStrength, seed } = usePaper.getState()
       const paper = { id, landscape, texture, textureStrength, seed }
-      const isWorking = await saveDraft({ engineVersion: ENGINE_VERSION, paper, strokes, load }).then(
+      const isWorking = await saveDraft({ engineVersion: ENGINE_VERSION, paper, strokes, seals, load }).then(
         () => true,
         () => false,
       )

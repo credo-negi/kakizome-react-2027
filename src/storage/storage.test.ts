@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Stroke } from '../engine/types'
+import { SEAL_MASK, type Seal, type Stroke } from '../engine/types'
 import { DEFAULT_PAPER } from '../paper/paper'
 import { parseArtwork } from './artworkSchema'
 import { imageFileName } from './image'
@@ -13,9 +13,14 @@ const stroke: Stroke = {
   samples: [{ x: 1, y: 2, t: 0, pressure: 0.5, azimuth: 1, altitude: 1 }],
 }
 
+const seal: Seal = {
+  id: 's', x: 30, y: 300, size: 18, angle: 0.1, shape: 'square', style: 'white', seed: 9, text: '初春',
+  mask: new Uint8Array(SEAL_MASK ** 2),
+}
+
 describe('parseArtwork', () => {
   it('保存した作品を、そのまま読み戻す', () => {
-    const artwork = { engineVersion: 2, paper: { ...DEFAULT_PAPER, id: 'zenshi' as const, seed: 0xffffffff }, strokes: [stroke], load: 0.4 }
+    const artwork = { engineVersion: 2, paper: { ...DEFAULT_PAPER, id: 'zenshi' as const, seed: 0xffffffff }, strokes: [stroke], seals: [seal], load: 0.4 }
     expect(parseArtwork(structuredClone(artwork))).toEqual(artwork)
   })
 
@@ -34,8 +39,14 @@ describe('parseArtwork', () => {
     expect(parseArtwork({ strokes: [...broken, stroke] }).strokes).toEqual([stroke])
   })
 
+  it('印の無い頃の作品も開け、壊れた印だけを除く', () => {
+    expect(parseArtwork({ strokes: [stroke] }).seals).toEqual([])
+    const broken = [null, { ...seal, mask: new Uint8Array(3) }, { ...seal, x: Number.NaN }, { ...seal, shape: 'star' }, { ...seal, size: 0 }]
+    expect(parseArtwork({ strokes: [], seals: [...broken, seal] }).seals).toEqual([seal])
+  })
+
   it.each([null, 3, 'x', {}])('%s からは、白紙を作る', (value) => {
-    expect(parseArtwork(value)).toEqual({ engineVersion: 1, paper: DEFAULT_PAPER, strokes: [], load: 1 })
+    expect(parseArtwork(value)).toEqual({ engineVersion: 1, paper: DEFAULT_PAPER, strokes: [], seals: [], load: 1 })
   })
 })
 

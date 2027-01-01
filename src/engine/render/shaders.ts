@@ -339,3 +339,49 @@ void main() {
     ? vec4(u_color, 1.0) * texel.a * u_opacity
     : vec4(mix(vec3(1.0), texel.rgb + (1.0 - texel.a), u_opacity), 1.0);
 }`
+
+/**
+ * 落款。位置と欠けは印に対する割合で決まり、大きさを変えても同じ印に見える。
+ * p は印の中心を原点とし、一辺を 1 とした位置。
+ */
+export const SEAL_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D u_mask;
+uniform vec3 u_color;
+uniform vec3 u_place;  // 中心の x と y、大きさ(mm)
+uniform vec2 u_turn;   // 向きの cos と sin
+uniform bool u_isRound;
+uniform bool u_isWhite;
+in vec2 v_mm;
+out vec4 color;
+${NOISE_FUNCTIONS}
+void main() {
+  vec2 q = (v_mm - u_place.xy) / u_place.z;
+  vec2 p = vec2(q.x * u_turn.x + q.y * u_turn.y, q.y * u_turn.x - q.x * u_turn.y);
+  float soft = max(u_mmPerPx / u_place.z, 0.004);
+
+  // 手で彫った縁のゆらぎ
+  float wobble = noise(p * 9.0, 80u) * 0.012 + noise(p * 31.0, 81u) * 0.006;
+  float corner = 0.05;
+  vec2 outside = abs(p) - (0.48 - corner);
+  float d = u_isRound
+    ? length(p) - 0.48
+    : length(max(outside, 0.0)) + min(max(outside.x, outside.y), 0.0) - corner;
+  d += wobble;
+  float body = 1.0 - smoothstep(-soft, soft, d);
+
+  vec2 rough = vec2(noise(p * 26.0, 82u), noise(p * 26.0, 83u)) * 0.006;
+  float glyph = smoothstep(0.35, 0.65, texture(u_mask, p + rough + 0.5).r);
+  float frame = smoothstep(-soft, soft, d + 0.05 + noise(p * 14.0, 84u) * 0.012);
+  float ink = body * (u_isWhite ? 1.0 - glyph : max(glyph, frame));
+
+  // 石の欠け。縁に多く、字の中には少ない
+  float chip = noise(p * 6.5, 85u) + 0.5 * noise(p * 17.0, 86u);
+  ink *= 1.0 - smoothstep(0.0, 0.05, chip - mix(0.62, 0.34, smoothstep(-0.08, 0.0, d)));
+  // 印泥の付きむら
+  float blotch = noise(p * 48.0, 87u) + 0.7 * noise(p * 95.0, 88u);
+  ink *= 1.0 - 0.75 * smoothstep(0.52, 0.72, blotch);
+  ink *= 0.93 + 0.1 * noise(p * 4.0, 89u);
+  color = vec4(u_color, 1.0) * clamp(ink, 0.0, 1.0) * 0.94;
+}`

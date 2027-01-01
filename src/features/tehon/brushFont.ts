@@ -32,34 +32,47 @@ function loadSheet(): Promise<void> {
   return sheet
 }
 
-async function loadCharacters(text: string): Promise<string> {
+/** 読み込みを終えた字。値は、この書体にあるかどうか */
+const known = new Map<string, boolean>()
+const charactersOf = (text: string) => [...new Set(text.replace(/\s/gu, ''))]
+const missingIn = (characters: readonly string[]) => characters.filter((char) => !known.get(char)).join('')
+
+async function loadCharacters(characters: readonly string[]): Promise<void> {
   await loadSheet()
-  const characters = [...new Set(text.replace(/\s/gu, ''))]
-  const faces = await Promise.all(characters.map((char) => document.fonts.load(`32px "${BRUSH_FONT}"`, char)))
-  return characters.filter((_, i) => faces[i]!.length === 0).join('')
+  await Promise.all(
+    characters.map(async (char) => {
+      const faces = await document.fonts.load(`32px "${BRUSH_FONT}"`, char)
+      known.set(char, faces.length > 0)
+    }),
+  )
 }
 
-let latest = 0
-let loadedText = ''
-
-/** その文字を描けるようにする。読み込めなくても例外にせず、結果を useBrushFont に残す */
-export async function loadBrushFont(text: string): Promise<void> {
-  if (text === loadedText) return
-  const turn = ++latest
-  const finish = (state: BrushFontState) => turn === latest && useBrushFont.setState(state)
-  loadedText = ''
-  finish({ status: 'loading', missing: '' })
+/** その文字を描けるようにする。読み込めなくても例外にしない */
+export async function requestBrushFont(text: string): Promise<{ status: 'ready' | 'failed'; missing: string }> {
+  const characters = charactersOf(text)
+  const rest = characters.filter((char) => !known.has(char))
+  if (rest.length === 0) return { status: 'ready', missing: missingIn(characters) }
   let timer = 0
   const timeout = new Promise<never>((_, reject) => {
     timer = window.setTimeout(() => reject(new Error('時間切れ')), TIMEOUT_MS)
   })
   try {
-    const missing = await Promise.race([loadCharacters(text), timeout])
-    if (turn === latest) loadedText = text
-    finish({ status: 'ready', missing })
+    await Promise.race([loadCharacters(rest), timeout])
+    return { status: 'ready', missing: missingIn(characters) }
   } catch {
-    finish({ status: 'failed', missing: '' })
+    return { status: 'failed', missing: '' }
   } finally {
     clearTimeout(timer)
   }
+}
+
+let latest = 0
+
+/** お手本の文字のために読み込み、進み具合を useBrushFont に残す */
+export async function loadBrushFont(text: string): Promise<void> {
+  const turn = ++latest
+  const isKnown = charactersOf(text).every((char) => known.has(char))
+  if (!isKnown) useBrushFont.setState({ status: 'loading', missing: '' })
+  const result = await requestBrushFont(text)
+  if (turn === latest) useBrushFont.setState(result)
 }

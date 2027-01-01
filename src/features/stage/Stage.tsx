@@ -3,15 +3,17 @@ import { WebGLUnavailableError } from '../../engine/render/gl'
 import { paperSize } from '../../paper/sizes'
 import { guideLines } from '../../paper/underlay'
 import { createId } from '../../platform'
-import { useArtwork } from '../../state/artwork'
+import { nameLoad, useArtwork } from '../../state/artwork'
 import { useAutosave } from '../../state/autosave'
+import { useMode } from '../../state/mode'
 import { usePaper } from '../../state/paper'
 import { useTehon } from '../../state/tehon'
 import { gammaOf } from '../../input/StrokeRecorder'
-import { currentBrush, useSettings } from '../../state/settings'
+import { currentTools, useSettings } from '../../state/settings'
 import { Button, Icon, IconButton } from '../../ui'
 import { connectTehon } from '../tehon/connectTehon'
 import { TehonControls } from '../tehon/TehonControls'
+import { connectMode } from './connectMode'
 import { PaperStage, type Playback } from './PaperStage'
 import styles from './Stage.module.scss'
 
@@ -33,6 +35,9 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
   const [isLost, setIsLost] = useState(false)
   const [playback, setPlayback] = useState<Playback | null>(null)
   const hasTehon = useTehon((state) => state.source !== null)
+  const sealFrame = useRef<HTMLDivElement>(null)
+  const isNaming = useMode((state) => state.isNaming)
+  const isSealing = useMode((state) => state.sealId !== null)
   const isSaved = useAutosave((state) => state.isWorking)
 
   useEffect(() => {
@@ -43,12 +48,18 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
         onLostChange: setIsLost,
         onPlaybackChange: setPlayback,
         onWritingChange: (isWriting) => handleWritingChange(isWriting),
-        onStroke: (stroke) => useArtwork.getState().add({ ...stroke, id: createId(), layer: 'main' }),
+        onStroke: (stroke) =>
+          useArtwork.getState().add({ ...stroke, id: createId(), layer: useMode.getState().isNaming ? 'name' : 'main' }),
+        onSealSelect: (id) => useMode.getState().editSeal(id),
+        onSealMove: (id, { x, y }) => useArtwork.getState().updateSeal(id, { x, y }),
         tools: () => {
           const settings = useSettings.getState()
+          const { isNaming } = useMode.getState()
+          const { strokes, load } = useArtwork.getState()
+          const { brush, ink } = currentTools(settings, isNaming)
           return {
-            brush: currentBrush(settings),
-            ink: { ...settings.ink, load: useArtwork.getState().load },
+            brush,
+            ink: { ...ink, load: isNaming ? nameLoad(strokes) : load },
             gamma: gammaOf(settings.pressureSensitivity),
             calibrationOf: (type) => (type === 'pen' || type === 'touch' ? settings.calibration[type] : null),
             useTilt: settings.useTilt,
@@ -64,6 +75,7 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
       return
     }
     stageRef.current = stage
+    stage.sealFrame = sealFrame.current
 
     // 紙や下敷きの変更は、React を経由せずに直接伝える
     const applyPaper = () => {
@@ -81,7 +93,7 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
     const applyStrokes = () => stage.setStrokes(useArtwork.getState().strokes)
     applyAll()
     applyStrokes()
-    const cleanups = [useArtwork.subscribe(applyStrokes), usePaper.subscribe(applyAll), useSettings.subscribe(applyGuides), connectTehon(stage)]
+    const cleanups = [useArtwork.subscribe(applyStrokes), usePaper.subscribe(applyAll), useSettings.subscribe(applyGuides), connectTehon(stage), connectMode(stage)]
     return () => {
       for (const cleanup of cleanups) cleanup()
       stage.dispose()
@@ -92,6 +104,19 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
   function handleKeyDown(event: KeyboardEvent) {
     const stage = stageRef.current
     if (!stage || event.ctrlKey || event.metaKey || event.altKey) return
+    const { sealId } = useMode.getState()
+    const seal = useArtwork.getState().seals.find(({ id }) => id === sealId)
+    const move = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
+    if (seal && move) {
+      event.preventDefault()
+      const { id, landscape } = usePaper.getState()
+      const { width, height } = paperSize(id, landscape)
+      const step = event.shiftKey ? 10 : 1
+      const x = Math.min(width, Math.max(0, seal.x + move[0]! * step))
+      const y = Math.min(height, Math.max(0, seal.y + move[1]! * step))
+      useArtwork.getState().updateSeal(seal.id, { x, y }, `${seal.id}:move`)
+      return
+    }
     const action = {
       '+': () => stage.zoom(1.25),
       '=': () => stage.zoom(1.25),
@@ -113,14 +138,14 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
       <div
         ref={element}
         className={styles.stage}
-        data-has-tehon={hasTehon || undefined}
         data-testid="stage"
         role="group"
         tabIndex={0}
-        aria-label="紙。プラスとマイナスのキーで拡大と縮小、矢印キーで移動、0 で全体を表示"
+        aria-label={`紙。プラスとマイナスのキーで拡大と縮小、矢印キーで${isSealing ? '印を' : ''}移動、0 で全体を表示`}
         onKeyDown={handleKeyDown}
       >
         <canvas ref={canvas} className={styles.canvas} />
+        <div ref={sealFrame} className={styles.sealFrame} hidden />
       </div>
       {isUnavailable && (
         <p role="alert" className={styles.unavailable}>
@@ -138,7 +163,8 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
           <Button onClick={() => location.reload()}>開き直す</Button>
         </div>
       )}
-      {isManualInk && (
+      {isSealing && <p className={styles.hint}>印を引いて動かせます</p>}
+      {isManualInk && !isNaming && !isSealing && (
         <div className={styles.ink}>
           <Button
             variant="filledTonal"
@@ -152,9 +178,21 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
           </Button>
         </div>
       )}
-      {hasTehon && <TehonControls stageRef={stageRef} playback={playback} />}
-      {!isFit && (
-        <div className={styles.fit}>
+      {hasTehon && !isSealing && <TehonControls stageRef={stageRef} playback={playback} />}
+      <div className={styles.corner}>
+        {!isSealing && (
+          <Button
+            variant={isNaming ? 'filled' : 'filledTonal'}
+            color={isNaming ? 'primary' : 'secondary'}
+            size="m"
+            aria-label={isNaming ? '名前を書き終える' : '小筆で名前を書く'}
+            icon={<Icon name={isNaming ? 'check' : 'signature'} />}
+            onClick={() => useMode.getState().setNaming(!isNaming)}
+          >
+            {isNaming ? '終える' : '名前'}
+          </Button>
+        )}
+        {!isFit && (
           <IconButton
             variant="filledTonal"
             color="secondary"
@@ -164,8 +202,8 @@ export function Stage({ stageRef, onWritingChange }: StageProps) {
           >
             <Icon name="fit_screen" />
           </IconButton>
-        </div>
-      )}
+        )}
+      </div>
     </main>
   )
 }

@@ -2,9 +2,10 @@ import { BrushTip } from '../../engine/brush/BrushTip'
 import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
 import { Renderer, type ImageOptions, type Overview, type Viewport } from '../../engine/render/Renderer'
 import type { TehonContent, TehonPlace } from '../../engine/render/tehon'
-import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Size, Stroke, View } from '../../engine/types'
+import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Seal, Size, Stroke, View } from '../../engine/types'
 import { FLICK, type FlickParams } from '../../input/flick'
 import { createSeed } from '../../platform'
+import { DragInput } from '../../input/dragInput'
 import { StrokeInput } from '../../input/strokeInput'
 import type { PressureRange } from '../../input/pressure'
 import { SENSITIVITY, StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
@@ -12,7 +13,7 @@ import { attachViewGestures } from '../../input/viewGestures'
 import { encodePng } from '../../storage/image'
 import { TehonPlayer } from './TehonPlayer'
 import {
-  clampView, fitView, interpolateView, panView, pinchView, toPaper, zoomView, type Area, type Pinch, type Point,
+  clampView, fitView, focusView, interpolateView, panView, pinchView, toPaper, toScreen, zoomView, type Area, type Pinch, type Point,
 } from '../../paper/viewport'
 
 const SETTLE_MS = 280
@@ -24,6 +25,8 @@ const OVERVIEW_SIZE = { width: 72, height: 96 }
 const LOST_NOTICE_MS = 2000
 /** 指で書くとき、筆先を指よりどれだけ上に出すか(CSS px) */
 const FINGER_OFFSET = 44
+/** 小さな印も指で選べるように、この大きさまでは外れても選ぶ(CSS px) */
+const SEAL_REACH = 24
 const EMPTY_AREA: Area = { left: 0, top: 0, width: 1, height: 1 }
 
 /** 書き始めるときに読む、道具の設定 */
@@ -48,6 +51,10 @@ export type PaperStageOptions = {
   onPlaybackChange: (playback: Playback | null) => void
   /** 1 画を書き終えた。samples は書いた軌跡 */
   onStroke: (stroke: Pick<Stroke, 'brush' | 'ink' | 'seed' | 'samples'>) => void
+  /** 印が選ばれた */
+  onSealSelect: (id: string) => void
+  /** 印を動かし終えた */
+  onSealMove: (id: string, to: Point) => void
   tools: () => StageTools
 }
 
@@ -97,12 +104,21 @@ export class PaperStage {
   #tehonPlace: TehonPlace | null = null
   #player: TehonPlayer | null = null
   #playedAt = 0
+  #seals: readonly Seal[] = []
+  /** 動かしている印。null でなければ、筆は使えない */
+  #sealId: string | null = null
+  #sealDrag: { from: Point; to: Point } | null = null
+  /** 動かしている印を囲む枠 */
+  sealFrame: HTMLElement | null = null
+  /** focusOn の前の表示 */
+  #viewBefore: { view: View; isFit: boolean } | null = null
   #model: BrushModel = BRUSH_MODEL
   /** 書き味の調整画面(?tune)が使う */
   synthesis: SynthesisParams = SYNTHESIS
   flick: FlickParams = FLICK
   observer: ((frame: StageFrame) => void) | null = null
   readonly #input: StrokeInput
+  readonly #drag: DragInput
   #pinch: { view: View; start: Pinch } | null = null
   #settle: { from: View; to: View; startedAt: number } | null = null
   #frame = 0
@@ -136,9 +152,18 @@ export class PaperStage {
       canFingerWriteWithPen: () => options.tools().fingerWithPen,
       fingerOffset: () => (options.tools().fingerOffset ? FINGER_OFFSET : 0),
     })
+    this.#drag = new DragInput(element, {
+      onStart: (at) => this.#startSealDrag(at),
+      onMove: (dx, dy) => this.#dragSeal(dx, dy),
+      onEnd: () => this.#endSealDrag(true),
+      onCancel: () => this.#endSealDrag(false),
+    })
     const gestures = attachViewGestures(element, {
-      canPinch: (now) => this.#input.yieldToPinch(now),
-      isFingerForMoving: () => this.#input.isFingerForMoving,
+      canPinch: (now) => {
+        this.#drag.cancel()
+        return this.#input.yieldToPinch(now)
+      },
+      isFingerForMoving: () => this.#sealId === null && this.#input.isFingerForMoving,
       ignoresTouch: () => this.#input.isWritingWithPen,
       onPinchStart: (start) => {
         this.#settle = null
@@ -162,6 +187,7 @@ export class PaperStage {
       () => resize.disconnect(),
       () => abort.abort(),
       () => this.#input.dispose(),
+      () => this.#drag.dispose(),
       () => gestures.dispose(),
     )
   }
@@ -173,6 +199,7 @@ export class PaperStage {
     if (previous?.width !== surface.size.width || previous.height !== surface.size.height) {
       this.#settle = null
       this.#pinch = null
+      this.#viewBefore = null
       this.#setView(fitView(surface.size, this.#area))
     }
     this.#requestFrame()
@@ -188,6 +215,71 @@ export class PaperStage {
     this.#strokes = strokes
     this.#renderer.setStrokes(strokes)
     this.#requestFrame()
+  }
+
+  /** 印を替える。selected があれば、筆の代わりにその印を動かす */
+  setSeals(seals: readonly Seal[], selected: string | null): void {
+    if (selected !== this.#sealId) this.#drag.cancel()
+    this.#seals = seals
+    this.#sealId = selected
+    this.#applySeals()
+  }
+
+  /** 動かしている途中の印は、離すまで作品に反映せず、ここだけで動かす */
+  #applySeals(): void {
+    const to = this.#sealDrag?.to
+    this.#renderer.setSeals(to ? this.#seals.map((seal) => (seal.id === this.#sealId ? { ...seal, ...to } : seal)) : this.#seals)
+    this.#requestFrame()
+  }
+
+  #startSealDrag(at: Point): boolean {
+    if (this.#sealId === null || this.#pinch) return false
+    const point = toPaper(this.#view, at)
+    const touched = this.#seals.findLast(
+      ({ x, y, size }) => Math.hypot(point.x - x, point.y - y) < Math.max(size * 0.6, SEAL_REACH / this.#view.scale),
+    )
+    if (touched && touched.id !== this.#sealId) this.#options.onSealSelect(touched.id)
+    // 印が指に隠れないよう、離れた所からでも動かせる
+    const seal = this.#seals.find(({ id }) => id === this.#sealId)
+    if (!seal) return false
+    this.#settle = null
+    this.#sealDrag = { from: seal, to: { x: seal.x, y: seal.y } }
+    return true
+  }
+
+  #dragSeal(dx: number, dy: number): void {
+    if (!this.#sealDrag || !this.#surface) return
+    const { from } = this.#sealDrag
+    const { width, height } = this.#surface.size
+    const { scale } = this.#view
+    this.#sealDrag.to = {
+      x: Math.min(width, Math.max(0, from.x + dx / scale)),
+      y: Math.min(height, Math.max(0, from.y + dy / scale)),
+    }
+    this.#applySeals()
+  }
+
+  #endSealDrag(isDone: boolean): void {
+    const drag = this.#sealDrag
+    this.#sealDrag = null
+    if (drag && isDone && this.#sealId && (drag.to.x !== drag.from.x || drag.to.y !== drag.from.y)) {
+      this.#options.onSealMove(this.#sealId, drag.to)
+    }
+    this.#applySeals()
+  }
+
+  /** 紙の一部を大きく見せる。null なら、その前の表示に戻す */
+  focusOn(rect: (Size & Point) | null): void {
+    if (!this.#surface) return
+    const { size } = this.#surface
+    if (rect) {
+      this.#viewBefore ??= { view: this.#view, isFit: this.#isFit }
+      this.#settleTo(focusView(rect, size, this.#area))
+    } else if (this.#viewBefore) {
+      const { view, isFit } = this.#viewBefore
+      this.#viewBefore = null
+      this.#settleTo(isFit ? fitView(size, this.#area) : clampView(view, size, this.#area))
+    }
   }
 
   setTehon(content: TehonContent | null): void {
@@ -284,6 +376,10 @@ export class PaperStage {
     return encodePng(size, (top, rows) => this.#renderer.renderImageRows(top, rows, options), signal)
   }
 
+  renderSeal(seal: Seal, pixels: number): ImageData | null {
+    return this.#live ? null : this.#renderer.renderSeal(seal, pixels)
+  }
+
   renderSwatch(surface: Omit<PaperSurface, 'size'>, pixels: number, scale: number): ImageData | null {
     return this.#renderer.renderSwatch(surface, pixels, scale)
   }
@@ -302,6 +398,7 @@ export class PaperStage {
     this.#renderer.setGuides(this.#guides)
     this.#renderer.setBrushModel(this.#model)
     this.#renderer.setStrokes(this.#strokes)
+    this.#renderer.setSeals(this.#seals)
     this.stopTehon()
     this.#renderer.setTehon(this.#tehon)
     if (this.#tehonPlace) this.#renderer.setTehonPlace(this.#tehonPlace)
@@ -312,7 +409,7 @@ export class PaperStage {
   }
 
   #startStroke(pointerType: string, hasPressure: boolean): StrokeRecorder | null {
-    if (!this.#surface || this.#pinch) return null
+    if (!this.#surface || this.#pinch || this.#sealId !== null) return null
     // 動いている途中で書き始めたら、その場で止める
     this.#settle = null
     this.#cancelStalePinch()
@@ -468,6 +565,7 @@ export class PaperStage {
       live: live && { brush: live.brush, ink: live.ink, seed: live.seed, tail: live.tip.preview(live.predicted) },
       overview: this.#isFit ? null : this.#overview(),
     })
+    this.#placeSealFrame()
     const now = performance.now()
     this.observer?.({
       view: this.#view,
@@ -481,6 +579,18 @@ export class PaperStage {
     const { scale, x, y } = this.#view
     const { width, height } = this.#surface.size
     this.#canvas.dataset.paperRect = [x, y, width * scale, height * scale].map((n) => n.toFixed(1)).join(' ')
+  }
+
+  #placeSealFrame(): void {
+    if (!this.sealFrame) return
+    const seal = this.#seals.find(({ id }) => id === this.#sealId)
+    // 同じ値でも書き込むと DOM の変更になるので、書いている間は触らない
+    if (this.sealFrame.hidden !== !seal) this.sealFrame.hidden = !seal
+    if (!seal) return
+    const { x, y } = toScreen(this.#view, this.#sealDrag?.to ?? seal)
+    const side = seal.size * this.#view.scale + 12
+    this.sealFrame.style.width = this.sealFrame.style.height = `${side}px`
+    this.sealFrame.style.transform = `translate(${x - side / 2}px, ${y - side / 2}px) rotate(${seal.angle}rad)`
   }
 
   #overview(): Overview {

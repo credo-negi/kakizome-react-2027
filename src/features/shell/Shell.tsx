@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState, type ComponentType, type RefObject } from 'react'
 import { useArtwork } from '../../state/artwork'
+import { useMode } from '../../state/mode'
 import { BottomSheet, FAB, FloatingToolbar, Icon, SideSheet, ToolbarButton } from '../../ui'
+import { SealToolbar } from '../seal/SealToolbar'
 import { ShareScreen } from '../share/ShareScreen'
 import type { PaperStage } from '../stage/PaperStage'
 import { Stage } from '../stage/Stage'
@@ -26,21 +28,22 @@ export function Shell({ Overlay }: ShellProps) {
   const [isSharing, setIsSharing] = useState(false)
   const shell = useRef<HTMLDivElement>(null)
   const stage = useRef<PaperStage>(null)
-  const canUndo = useArtwork((state) => state.strokes.length > 0)
+  const canUndo = useArtwork((state) => state.past.length > 0)
   const canRedo = useArtwork((state) => state.undone.length > 0)
+  const sealId = useMode((state) => state.sealId)
   /** 紙の変化は見えない人に伝わらないため、取り消しの結果を読み上げる */
   const [announcement, setAnnouncement] = useState({ id: 0, text: '' })
   // 同じ文が続いても読み上げられるよう、毎回ちがう要素にする
   const announce = (text: string) => setAnnouncement(({ id }) => ({ id: id + 1, text }))
 
   function undo() {
-    useArtwork.getState().undo()
-    announce(`1 画戻しました。残り ${useArtwork.getState().strokes.length} 画`)
+    const step = useArtwork.getState().undo()
+    announce(step?.kind === 'seals' ? '印を前の状態に戻しました' : `1 画戻しました。残り ${useArtwork.getState().strokes.length} 画`)
   }
 
   function redo() {
-    useArtwork.getState().redo()
-    announce(`やり直しました。全部で ${useArtwork.getState().strokes.length} 画`)
+    const step = useArtwork.getState().redo()
+    announce(step?.kind === 'seals' ? '印をやり直しました' : `やり直しました。全部で ${useArtwork.getState().strokes.length} 画`)
   }
 
   const handleShortcut = useEffectEvent((isRedo: boolean) => {
@@ -66,8 +69,8 @@ export function Shell({ Overlay }: ShellProps) {
   }
 
   function renderTool(id: PanelId) {
-    // お手本は「その他」の中にある
-    const active = isOpen && (panel === id || (id === 'more' && panel === 'tehon'))
+    // お手本と落款は「その他」の中にある
+    const active = isOpen && (panel === id || (id === 'more' && (panel === 'tehon' || panel === 'seal')))
     return (
       <ToolbarButton
         key={id}
@@ -94,32 +97,35 @@ export function Shell({ Overlay }: ShellProps) {
       </div>
 
       <div className={styles.toolbar}>
-        <FloatingToolbar aria-label="道具" orientation={isSide ? 'vertical' : 'horizontal'}>
+        {sealId !== null && (
+          <SealToolbar id={sealId} orientation={isSide ? 'vertical' : 'horizontal'} onUndo={undo} onAnnounce={announce} />
+        )}
+        {sealId === null && <FloatingToolbar aria-label="道具" orientation={isSide ? 'vertical' : 'horizontal'}>
           {TOOLS.map(renderTool)}
           <ToolbarButton icon="undo" label="戻す" disabled={!canUndo} onClick={undo} />
           <ToolbarButton icon="redo" label="やり直す" disabled={!canRedo} onClick={redo} />
           {renderTool('more')}
-        </FloatingToolbar>
-        <div className={styles.fab}>
+        </FloatingToolbar>}
+        {sealId === null && <div className={styles.fab}>
           {/* Safari は、tabIndex の無いボタンを押してもフォーカスせず、閉じた後に戻る先が無くなる */}
           <FAB aria-label="画像で保存・共有" color="primary" tabIndex={0} onClick={() => setIsSharing(true)}>
             <Icon name="share" />
           </FAB>
-        </div>
+        </div>}
       </div>
 
       {isSide ? (
         <SideSheet variant="standard" width={320} open={isOpen} onOpenChange={setIsOpen}>
           <SideSheet.Header>{PANELS[panel].title}</SideSheet.Header>
           <SideSheet.Main>
-            <PanelContent panel={panel} stageRef={stage} onPanelChange={setPanel} />
+            <PanelContent panel={panel} stageRef={stage} onPanelChange={setPanel} onClose={() => setIsOpen(false)} />
           </SideSheet.Main>
         </SideSheet>
       ) : (
         <BottomSheet open={isOpen} onOpenChange={setIsOpen} initialHeightRatio={0.5} showExpandButton showCloseButton>
           <BottomSheet.Title>{PANELS[panel].title}</BottomSheet.Title>
           <BottomSheet.Main>
-            <PanelContent panel={panel} stageRef={stage} onPanelChange={setPanel} />
+            <PanelContent panel={panel} stageRef={stage} onPanelChange={setPanel} onClose={() => setIsOpen(false)} />
           </BottomSheet.Main>
         </BottomSheet>
       )}

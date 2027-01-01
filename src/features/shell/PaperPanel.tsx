@@ -34,7 +34,7 @@ export function PaperPanel({ stageRef }: { stageRef: RefObject<PaperStage | null
   const updateUnderlay = (changes: Partial<Underlay>) => updateSettings({ underlay: { ...underlay, ...changes } })
   const size = paperSize(paper.id, paper.landscape)
   const rows = rowRange(size, underlay.columns)
-  const hasStrokes = useArtwork((state) => state.strokes.length > 0)
+  const hasStrokes = useArtwork((state) => state.strokes.length + state.seals.length > 0)
   /** 書いた字を消してよいか、確かめている変更 */
   const [pending, setPending] = useState<Partial<Paper> | null>(null)
   const [isAsking, setIsAsking] = useState(false)

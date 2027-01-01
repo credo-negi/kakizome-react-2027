@@ -1,4 +1,4 @@
-import type { Sample, Stroke } from '../engine/types'
+import { SEAL_MASK, type Sample, type Seal, type Stroke } from '../engine/types'
 import { DEFAULT_PAPER, type Paper } from '../paper/paper'
 import { PAPERS } from '../paper/sizes'
 import { booleanOf, integerOf, numberOf, objectOf, oneOf } from './parse'
@@ -9,6 +9,7 @@ export type Artwork = {
   engineVersion: number
   paper: Paper
   strokes: readonly Stroke[]
+  seals: readonly Seal[]
   /** 次に書くときの、筆に含まれる墨。0..1 */
   load: number
 }
@@ -50,13 +51,29 @@ function isStroke(value: unknown): value is Stroke {
   )
 }
 
-/** 保存されていた作品を、使える形にする。壊れた線だけを除く */
+function isSeal(value: unknown): value is Seal {
+  const { id, text, shape, style, seed, size, mask } = objectOf(value)
+  return (
+    typeof id === 'string' &&
+    typeof text === 'string' &&
+    (shape === 'square' || shape === 'round') &&
+    (style === 'white' || style === 'red') &&
+    Number.isInteger(seed) &&
+    areNumbers(value, ['x', 'y', 'size', 'angle']) &&
+    (size as number) > 0 &&
+    mask instanceof Uint8Array &&
+    mask.length === SEAL_MASK ** 2
+  )
+}
+
+/** 保存されていた作品を、使える形にする。壊れた線と印だけを除く。印が無かった頃の作品も開ける */
 export function parseArtwork(value: unknown): Artwork {
-  const { engineVersion, paper, strokes, load } = objectOf(value)
+  const { engineVersion, paper, strokes, seals, load } = objectOf(value)
   return {
     engineVersion: integerOf(engineVersion, 1, Number.MAX_SAFE_INTEGER, 1),
     paper: parsePaper(paper),
     strokes: Array.isArray(strokes) ? strokes.filter(isStroke) : [],
+    seals: Array.isArray(seals) ? seals.filter(isSeal) : [],
     load: numberOf(load, 0, 1, 1),
   }
 }
