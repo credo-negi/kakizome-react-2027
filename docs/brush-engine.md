@@ -27,11 +27,15 @@ type Artwork = {
   engineVersion: number
   paper: { id: PaperId; landscape: boolean; texture: TextureId; textureStrength: number; seed: number }
   strokes: Stroke[]
+  load: number       // 次に書くときの墨の残量
 }
 ```
 
 - 後から設定を変えても過去の線が変わらないよう、設定は `Stroke` に写しを持つ。
 - 絵が変わる修正をしたら `engineVersion` を上げる。
+- 自動保存(`src/storage/draft.ts`)は書き込みを先に出し切る。読み取りを挟むと、直後に閉じたとき
+  最後の 1 画が失われる(検証済み)。
+- 画像は墨のテクスチャと同じ細かさで、512 行ずつ描いて PNG にする。全紙の和紙入りで約 25MB。
 
 ## 2. 入力の正規化(src/input/)
 

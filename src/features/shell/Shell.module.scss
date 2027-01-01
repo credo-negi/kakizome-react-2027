@@ -20,23 +20,41 @@
 
 .toolbar {
   position: absolute;
+  right: 8px;
   bottom: calc(16px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  left: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  // 左右の空いた所では、紙に触れられるようにする
+  pointer-events: none;
   transition: opacity 150ms;
 
   @include side-layout {
-    top: 50%;
-    bottom: auto;
+    top: 8px;
+    right: auto;
+    bottom: 8px;
     left: calc(24px + env(safe-area-inset-left));
-    transform: translateY(-50%);
+    flex-direction: column;
+  }
+
+  > * {
+    pointer-events: auto;
   }
 
   // 書いている間は、うっかり触れても反応しないようにする
   [data-writing] > & {
     opacity: 0.3;
-    pointer-events: none;
+
+    > * {
+      pointer-events: none;
+    }
   }
+}
+
+.fab {
+  flex: none;
 }
 
 .visuallyHidden {

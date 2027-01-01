@@ -3,6 +3,8 @@
 // 値は androidx の FloatingToolbarTokens(2027-01-01 取得)。太さ 64 = 余白 8 + ボタン 48 + 余白 8
 .toolbar {
   display: inline-flex;
+  min-width: 0;
+  min-height: 0;
   gap: 4px;
   padding: 8px;
   border-radius: 32px;
@@ -12,6 +14,21 @@
   &[aria-orientation='vertical'] {
     flex-direction: column;
   }
+
+  // 小さなスマホでは、隣の FAB と並ぶように間隔を詰める。幅 360px ではボタンの幅が約 45px になる
+  @media (max-width: 403px) {
+    &[aria-orientation='horizontal'] {
+      gap: 0;
+      padding: 8px 4px;
+    }
+  }
+
+  @media (max-height: 403px) {
+    &[aria-orientation='vertical'] {
+      gap: 0;
+      padding: 4px 8px;
+    }
+  }
 }
 
 .button {
@@ -20,7 +37,9 @@
   align-content: center;
   justify-items: center;
   width: 48px;
+  min-width: 0;
   height: 48px;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
   border: 0;

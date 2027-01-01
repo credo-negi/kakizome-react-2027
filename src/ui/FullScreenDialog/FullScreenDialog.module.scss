@@ -1,0 +1,39 @@
+.root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  background: var(--omr-color-surface);
+  color: var(--omr-color-on-surface);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+// 高さ 56dp は、公式の full-screen dialog のヘッダーと同じ
+.header {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  height: 56px;
+  padding: 0 8px;
+
+  h2 {
+    margin: 0;
+    font: 400 22px/28px var(--omr-typescale-font-family-title-large);
+  }
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}

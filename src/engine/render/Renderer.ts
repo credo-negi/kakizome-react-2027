@@ -18,6 +18,8 @@ const PALE_INK_COLOR = [0.125, 0.135, 0.16] as const
 /** 下敷きの線が紙を透けて見える色。乗算済みアルファ */
 const GUIDE_COLOR = [0.62, 0.21, 0.23].map((c) => c * 0.4).concat(0.4) as [number, number, number, number]
 const GUIDE_WIDTH_PX = 1.25
+/** 保存する画像での、下敷きの線の太さ(mm) */
+const GUIDE_WIDTH_MM = 0.4
 const SHADOW_PX = 14
 
 type Rect = readonly [x: number, y: number, width: number, height: number]
@@ -41,6 +43,12 @@ export type RenderOptions = {
   isMoving?: boolean
   live?: LiveStroke | null
   overview?: Overview | null
+}
+
+/** 保存する画像に、墨のほかに何を入れるか */
+export type ImageOptions = {
+  background: 'paper' | 'white' | 'none'
+  hasGuides: boolean
 }
 
 /** 紙・下敷き・墨を重ねて画面に描く */
@@ -164,6 +172,46 @@ export class Renderer {
     return new ImageData(flipRows(pixels, width * 4), width, height)
   }
 
+  /** 保存する画像の大きさ(画素)。墨を置いている細かさのまま書き出す */
+  get imageSize(): Size | null {
+    if (!this.#ink) return null
+    const { ink, size } = this.#ink
+    return { width: ink.width, height: Math.floor((size.height * ink.width) / size.width + 1e-6) }
+  }
+
+  /** 保存する画像のうち、top 行目から rows 行。影や全体図は入れない */
+  renderImageRows(top: number, rows: number, { background, hasGuides }: ImageOptions): ImageData | null {
+    const gl = this.#gl
+    const surface = this.#surface
+    const layer = this.#ink
+    if (!surface || !layer || gl.isContextLost()) return null
+    const { width } = layer.ink
+    const target = createTarget(gl, width, rows, 'RGBA8')
+    if (!target) return null
+    const scale = width / surface.size.width
+    const frame = { view: { scale, x: 0, y: -top }, viewport: { width, height: rows, pixelRatio: 1 } }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer)
+    gl.viewport(0, 0, width, rows)
+    if (background === 'paper') this.#shadePaper(surface, frame, this.#paperRect(), 1 / scale)
+    if (background === 'white') {
+      gl.clearColor(1, 1, 1, 1)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+    }
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    if (hasGuides) this.#paintGuides(frame, GUIDE_WIDTH_MM)
+    this.#paintInk(frame, layer)
+    gl.disable(gl.BLEND)
+    const pixels = new Uint8ClampedArray(width * rows * 4)
+    gl.readPixels(0, 0, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    target.dispose()
+    // 読み出している間に失われると、中身が空のまま返る
+    if (gl.isContextLost()) return null
+    if (background === 'none') unmultiply(pixels)
+    return new ImageData(flipRows(pixels, width * 4), width, rows)
+  }
+
   /** 質感の見本。pixels 四方を、1mm あたり scale 画素で描く */
   renderSwatch(surface: Omit<PaperSurface, 'size'>, pixels: number, scale: number): ImageData | null {
     const gl = this.#gl
@@ -284,11 +332,13 @@ export class Renderer {
     this.#drawRect(program, frame, this.#paperRect())
   }
 
-  readonly #drawGuides = (frame: Frame): void => {
+  // 拡大率に関わらず、画面上の太さを一定にする
+  readonly #drawGuides = (frame: Frame): void => this.#paintGuides(frame, GUIDE_WIDTH_PX / frame.view.scale)
+
+  /** width は mm */
+  #paintGuides(frame: Frame, width: number): void {
     if (this.#guides.length === 0) return
     const program = this.#programs.flat
-    // 拡大率に関わらず、画面上の太さを一定にする
-    const width = GUIDE_WIDTH_PX / frame.view.scale
     program.use()
     this.#gl.uniform4f(program.uniform('u_color'), ...GUIDE_COLOR)
     for (const { x1, y1, x2, y2 } of this.#guides) {
@@ -341,6 +391,15 @@ export class Renderer {
     for (const edge of [[left, top, w, 2], [left, top + h - 2, w, 2], [left, top, 2, h], [left + w - 2, top, 2, h]] as const) {
       fill(edge, [0.62, 0.21, 0.23, 1])
     }
+  }
+}
+
+/** GPU は色にアルファを掛けた値で計算し、画像は掛けない値で持つ。戻さないと縁が黒ずむ */
+function unmultiply(pixels: Uint8ClampedArray): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const alpha = pixels[i + 3]!
+    if (alpha === 0 || alpha === 255) continue
+    for (let c = i; c < i + 3; c++) pixels[c] = (pixels[c]! * 255) / alpha
   }
 }
 

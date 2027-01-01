@@ -18,7 +18,9 @@
 | AngleDial | 筆先の向き | 自作 | ライブラリに無い |
 | CardChoice | 見本を見比べて 1 つを選ぶ | 自作 | ライブラリに無い |
 | Button / IconButton | 全般 | ライブラリ | 高さ 40px(s)なので、よく使うものは `size="m"` にする |
+| FAB | 保存・共有の入口 | ライブラリ | ツールバーの隣に置く |
 | Switch | 入 / 切 | ライブラリ | |
 | BottomSheet / SideSheet | 設定 | ライブラリ | 閉じた直後に紙へ触れられ、フォーカスも戻る。中の Slider と指の操作が干渉しない |
 | Dialog | 確認 | ライブラリ | |
+| FullScreenDialog | 保存・共有 | 自作 | ライブラリの `Dialog` は小さな確認用で、画像を大きく見せられない |
 | Snackbar | 結果の通知 | ライブラリ | スマホではツールバーと重なる。使うときは `bottomOffset` で避ける |

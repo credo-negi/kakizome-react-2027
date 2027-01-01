@@ -1,6 +1,7 @@
 import type { InkParams } from '../engine/types'
 import { FULL_CIRCLE, type PressureRange } from '../input/pressure'
 import { MAX_COLUMNS, type Underlay } from '../paper/underlay'
+import { booleanOf, integerOf, numberOf, objectOf, oneOf, type Unknown } from '../storage/parse'
 
 export type ColorSchemeSetting = 'system' | 'light' | 'dark'
 export type BrushKind = 'large' | 'medium' | 'small'
@@ -45,25 +46,6 @@ export const DEFAULT_SETTINGS: Settings = {
   fingerWithPen: false,
   colorScheme: 'system',
   underlay: { kind: 'none', columns: 2, rows: 3, rules: 5 },
-}
-
-type Unknown = Record<string, unknown>
-
-const objectOf = (value: unknown): Unknown => (typeof value === 'object' && value !== null ? (value as Unknown) : {})
-
-/** 範囲外や数でない値は、丸めずに既定値へ戻す。壊れた値を引き継がない */
-function numberOf(value: unknown, min: number, max: number, fallback: number): number {
-  return typeof value === 'number' && value >= min && value <= max ? value : fallback
-}
-
-function integerOf(value: unknown, min: number, max: number, fallback: number): number {
-  return Number.isInteger(value) ? numberOf(value, min, max, fallback) : fallback
-}
-
-const booleanOf = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback)
-
-function oneOf<const T extends string>(value: unknown, choices: readonly T[], fallback: T): T {
-  return choices.find((choice) => choice === value) ?? fallback
 }
 
 function calibrationOf(value: unknown): Calibration {

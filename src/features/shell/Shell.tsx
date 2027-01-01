@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type RefObject } from 'react'
 import { useArtwork } from '../../state/artwork'
-import { BottomSheet, FloatingToolbar, SideSheet, ToolbarButton } from '../../ui'
+import { BottomSheet, FAB, FloatingToolbar, Icon, SideSheet, ToolbarButton } from '../../ui'
+import { ShareScreen } from '../share/ShareScreen'
 import type { PaperStage } from '../stage/PaperStage'
 import { Stage } from '../stage/Stage'
 import { PANELS, type PanelId } from './panelInfo'
@@ -22,6 +23,7 @@ export function Shell({ Overlay }: ShellProps) {
   const [isOpen, setIsOpen] = useState(false)
   // 閉じる動きの間も中身を残すため、開閉とは別に持つ
   const [panel, setPanel] = useState<PanelId>('brush')
+  const [isSharing, setIsSharing] = useState(false)
   const shell = useRef<HTMLDivElement>(null)
   const stage = useRef<PaperStage>(null)
   const canUndo = useArtwork((state) => state.strokes.length > 0)
@@ -32,14 +34,14 @@ export function Shell({ Overlay }: ShellProps) {
     function handleKeyDown(event: globalThis.KeyboardEvent) {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return
       event.preventDefault()
-      // 書いている途中では戻さない
-      if (shell.current?.hasAttribute('data-writing')) return
+      // 書いている途中と、画像を作っている間は戻さない
+      if (isSharing || shell.current?.hasAttribute('data-writing')) return
       if (event.shiftKey) redo()
       else undo()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [undo, redo])
+  }, [undo, redo, isSharing])
 
   function toggle(next: PanelId) {
     setIsOpen(!(isOpen && panel === next))
@@ -79,6 +81,12 @@ export function Shell({ Overlay }: ShellProps) {
           <ToolbarButton icon="redo" label="やり直す" disabled={!canRedo} onClick={redo} />
           {renderTool('more')}
         </FloatingToolbar>
+        <div className={styles.fab}>
+          {/* Safari は、tabIndex の無いボタンを押してもフォーカスせず、閉じた後に戻る先が無くなる */}
+          <FAB aria-label="画像で保存・共有" color="primary" tabIndex={0} onClick={() => setIsSharing(true)}>
+            <Icon name="share" />
+          </FAB>
+        </div>
       </div>
 
       {isSide ? (
@@ -96,6 +104,7 @@ export function Shell({ Overlay }: ShellProps) {
           </BottomSheet.Main>
         </BottomSheet>
       )}
+      {isSharing && <ShareScreen stageRef={stage} onClose={() => setIsSharing(false)} />}
       {Overlay && <Overlay stageRef={stage} />}
     </div>
   )

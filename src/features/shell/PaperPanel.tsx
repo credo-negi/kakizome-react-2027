@@ -71,7 +71,7 @@ export function PaperPanel({ stageRef }: { stageRef: RefObject<PaperStage | null
       </div>
       <Dialog open={isAsking} onOpenChange={setIsAsking} alert>
         <Dialog.Headline>書いた字を消しますか?</Dialog.Headline>
-        <Dialog.SupportingText>新しい紙に替えると、今の字は消えて元に戻せません。</Dialog.SupportingText>
+        <Dialog.SupportingText>新しい紙に替えると、今の字は消えて元に戻せません。残したいときは、先に「共有」から画像で保存してください。</Dialog.SupportingText>
         <Dialog.Actions>
           <Button variant="text" onClick={() => setIsAsking(false)}>やめる</Button>
           <Button variant="text" color="error" onClick={confirmChange}>消して替える</Button>

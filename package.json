@@ -17,6 +17,7 @@
     "theme:generate": "node scripts/generate-theme.mjs"
   },
   "dependencies": {
+    "idb": "^8.0.4",
     "often-material-react": "file:vendor/often-material-react-0.0.1.tgz",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

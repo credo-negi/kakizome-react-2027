@@ -1,6 +1,6 @@
 import { BrushTip } from '../../engine/brush/BrushTip'
 import { BRUSH_MODEL, type BrushModel } from '../../engine/brush/model'
-import { Renderer, type Overview, type Viewport } from '../../engine/render/Renderer'
+import { Renderer, type ImageOptions, type Overview, type Viewport } from '../../engine/render/Renderer'
 import type { BrushParams, Dab, GuideLine, InkParams, PaperSurface, Sample, Size, Stroke, View } from '../../engine/types'
 import { FLICK, type FlickParams } from '../../input/flick'
 import { createSeed } from '../../platform'
@@ -8,6 +8,7 @@ import { StrokeInput } from '../../input/strokeInput'
 import type { PressureRange } from '../../input/pressure'
 import { SENSITIVITY, StrokeRecorder, SYNTHESIS, type SynthesisParams } from '../../input/StrokeRecorder'
 import { attachViewGestures } from '../../input/viewGestures'
+import { encodePng } from '../../storage/image'
 import {
   clampView, fitView, interpolateView, panView, pinchView, toPaper, zoomView, type Area, type Pinch, type Point,
 } from '../../paper/viewport'
@@ -199,6 +200,13 @@ export class PaperStage {
   renderSample(strokes: readonly Stroke[], size: Size, width: number): ImageData | null {
     // 書いている間は、本体の描画を優先する
     return this.#live ? null : this.#renderer.renderSample(strokes, size, width)
+  }
+
+  /** 保存・共有する PNG。作っている間に紙や字を変えないこと */
+  async renderImage(options: ImageOptions, signal: AbortSignal): Promise<Blob> {
+    const size = this.#renderer.imageSize
+    if (!size) throw new Error('紙がありません')
+    return encodePng(size, (top, rows) => this.#renderer.renderImageRows(top, rows, options), signal)
   }
 
   renderSwatch(surface: Omit<PaperSurface, 'size'>, pixels: number, scale: number): ImageData | null {

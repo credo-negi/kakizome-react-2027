@@ -1,0 +1,96 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 8px 16px 24px;
+
+  @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+    flex-direction: row;
+    gap: 32px;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 32px 24px;
+  }
+}
+
+.preview {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 42dvh;
+
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 42dvh;
+    box-shadow: var(--omr-elevation-level2);
+    // 長押しでの保存・共有を妨げない
+    user-select: auto;
+    -webkit-user-select: auto;
+    -webkit-touch-callout: default;
+  }
+
+  // 透明な所が分かる市松模様。画像には入らない。墨が見えるよう、明るさはテーマによらない
+  img[data-transparent] {
+    background: repeating-conic-gradient(#e4e4e4 0 25%, #fff 0 50%) 0 0 / 16px 16px;
+  }
+
+  [data-by-hand] > & img {
+    max-height: 62dvh;
+  }
+
+  @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 0;
+
+    img,
+    [data-by-hand] > & img {
+      max-height: calc(100dvh - 104px);
+    }
+  }
+}
+
+// 横向きのスマホでは設定が画面に収まらない。画像は上に留め、設定だけを送る
+@media (orientation: landscape) and (max-height: 480px) {
+  .root {
+    align-items: flex-start;
+  }
+
+  .preview {
+    position: sticky;
+    top: 8px;
+  }
+}
+
+.controls {
+  display: grid;
+  gap: 16px;
+
+  p:not(:empty) {
+    margin: 0;
+  }
+
+  @media (min-width: 840px), (orientation: landscape) and (max-height: 480px) {
+    flex: 0 0 min(360px, 50%);
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.note {
+  color: var(--omr-color-on-surface-variant);
+  font: 400 14px/20px var(--omr-typescale-font-family-body-medium);
+
+  // 読み上げのために置いたままにする。空の間は、前後の間隔を 1 つ分に詰める
+  &:empty {
+    margin-top: -16px;
+  }
+}

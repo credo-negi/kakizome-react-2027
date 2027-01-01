@@ -68,19 +68,21 @@ for (const [width, height] of [[360, 740], [740, 360], [820, 1180], [1280, 800]]
   test(`${width}×${height} で、道具が画面に収まり紙と重ならない`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await page.goto('/')
-    const toolbar = (await page.getByRole('toolbar').boundingBox())!
-    expect(toolbar.x).toBeGreaterThanOrEqual(8)
-    expect(toolbar.y).toBeGreaterThanOrEqual(8)
-    expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(width - 8)
-    expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(height - 8)
     const paper = await paperRect(page)
     expect(paper.width).toBeGreaterThan(100)
     expect(paper.x).toBeGreaterThanOrEqual(0)
     expect(paper.x + paper.width).toBeLessThanOrEqual(width)
-    const overlaps =
-      paper.x < toolbar.x + toolbar.width && toolbar.x < paper.x + paper.width &&
-      paper.y < toolbar.y + toolbar.height && toolbar.y < paper.y + paper.height
-    expect(overlaps).toBe(false)
+    for (const tool of [page.getByRole('toolbar'), page.getByRole('button', { name: '画像で保存・共有' })]) {
+      const box = (await tool.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(8)
+      expect(box.y).toBeGreaterThanOrEqual(8)
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 8)
+      expect(box.y + box.height).toBeLessThanOrEqual(height - 8)
+      const overlaps =
+        paper.x < box.x + box.width && box.x < paper.x + paper.width &&
+        paper.y < box.y + box.height && box.y < paper.y + paper.height
+      expect(overlaps).toBe(false)
+    }
     await expectNoSideScroll(page)
   })
 }
@@ -105,7 +107,7 @@ test('設定を閉じた直後に、紙に触れられる', async ({ page }) => 
 test('書いている間は、道具が反応しない', async ({ page }) => {
   await page.goto('/')
   const send = (type: string) => page.getByTestId('stage').dispatchEvent(type, { pointerId: 1, isPrimary: true })
-  const slot = page.getByRole('toolbar').locator('..')
+  const slot = page.getByRole('toolbar')
   await send('pointerdown')
   await expect(slot).toHaveCSS('pointer-events', 'none')
   await send('pointerup')

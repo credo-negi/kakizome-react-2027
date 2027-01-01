@@ -1,4 +1,5 @@
 import { useState, type RefObject } from 'react'
+import { useAutosave } from '../../state/autosave'
 import { useSettings, type ColorSchemeSetting } from '../../state/settings'
 import { Button, ChoiceGroup, Dialog } from '../../ui'
 import type { PaperStage } from '../stage/PaperStage'
@@ -24,11 +25,20 @@ const SCHEMES: { value: ColorSchemeSetting; label: string }[] = [
 ]
 
 function MorePanel() {
+  const isAutosaving = useAutosave((state) => state.isWorking)
   const colorScheme = useSettings((state) => state.colorScheme)
   const { update, reset } = useSettings.getState()
   const [isAsking, setIsAsking] = useState(false)
   return (
     <div className={styles.stack}>
+      <section>
+        <h3>書きかけの字</h3>
+        <p className={styles.note}>
+          {isAutosaving
+            ? 'この端末に自動で残ります。長く使わないと消えることがあるので、できあがったら「共有」から画像で保存してください。'
+            : '今は残せません。閉じる前に、「共有」から画像で保存してください。'}
+        </p>
+      </section>
       <ChoiceGroup
         label="画面の明るさ"
         options={SCHEMES}
